@@ -1,130 +1,217 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Inov8</title>
-    <meta name="description" content="Inov8" />
-    <link rel="icon" href="/assets/favicon.png" type="image/png" />
-    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
-    <link rel="stylesheet" href="/styles.css" />
-  </head>
-  <body>
-    <header class="site-header">
-      <div class="wrap bar">
-        <a class="brand" href="/"
-          ><img src="/assets/inov8-logo.png" width="148" height="26" alt="Inov8"
-        /></a>
-        <nav aria-label="Primary">
-          <a href="#product">Product</a>
-          <a href="#banks">Banks</a>
-        </nav>
-        <a class="btn btn-sm" href="https://github.com/EmmDubz/RB-Interbank">Source</a>
-      </div>
-    </header>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RB Interbank · Unified Dual-Rail Terminal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,600;1,600;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">RB Interbank</a>
+    <nav class="nav">
+      <a href="https://rbsoft.dev/">RBSoft</a>
+      <a href="https://api.rbsoft.dev/docs/interbank">Interbank Docs</a>
+      <a href="https://api.rbsoft.dev/portal/interbank">Developer Portal</a>
+    </nav>
+  </header>
 
-    <main>
-      <section class="hero">
-        <div class="wrap">
-          <p class="eyebrow">[Eyebrow]</p>
-          <h1>[Headline]</h1>
-          <p class="lead">[Intro — a short paragraph in your words.]</p>
-          <div class="actions">
-            <a class="btn" href="#banks">[Primary button]</a>
-            <a class="btn btn-ghost" href="https://github.com/EmmDubz/RB-Interbank"
-              >[Secondary button]</a
-            >
+  <main class="wrap">
+    <h1>Unified Interbank Terminal</h1>
+    <p class="lead">One input for both rails: type an RB handle (<code>EmmDubz</code>), bank + ticker (<code>DRB-MDBZ</code>), or a 14-character Qash routing code (<code>QASHQAX4242426</code>).</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showTab('terminal', this)">Payment Terminal</button>
+      <button class="tab-btn" onclick="showTab('handles', this)">Universal Handle (PayID)</button>
+      <button class="tab-btn" onclick="showTab('checkout', this)">Payment Links</button>
+    </div>
+
+    <section id="tab-terminal" class="card">
+      <h2>Detect &amp; Lookup Recipient</h2>
+      <div class="field">
+        <label for="term-input">Recipient (Handle, Bank:Ticker, or 14-char Qash Routing)</label>
+        <input id="term-input" type="text" placeholder="e.g. EmmDubz, DRB:MDBZ, or QASHQAX4242426" oninput="debouncedClassify()" />
+      </div>
+      <div class="row" style="justify-content:space-between;">
+        <div id="rail-badge"><span class="badge badge-rb">Type a recipient to detect rail</span></div>
+        <button class="btn" type="button" onclick="lookupRecipient()">Lookup Payee</button>
+      </div>
+      <div id="term-result" class="result-box hidden"></div>
+    </section>
+
+    <section id="tab-handles" class="card hidden">
+      <h2>Bind a Universal Handle (PayID)</h2>
+      <p style="color:var(--muted);font-size:13.5px;margin:0 0 16px;">Bind your IGN or handle once so senders can pay you without knowing which bank or rail you use.</p>
+      <form onsubmit="saveHandle(event)">
+        <div class="field">
+          <label for="h-name">Handle (e.g. EmmDubz)</label>
+          <input id="h-name" type="text" placeholder="EmmDubz" required />
+        </div>
+        <div class="field">
+          <label for="h-rail">Destination Rail</label>
+          <select id="h-rail" onchange="toggleHandleRail()">
+            <option value="rb_interbank">RB Interbank Direct (Instant, Zero Custody)</option>
+            <option value="qash">Qash Clearing House (14-char Routing Number)</option>
+          </select>
+        </div>
+        <div id="h-rb-fields" class="row">
+          <div class="field" style="flex:1;min-width:160px;">
+            <label for="h-bank">Bank Code</label>
+            <input id="h-bank" type="text" placeholder="DRB" />
+          </div>
+          <div class="field" style="flex:2;min-width:200px;">
+            <label for="h-acct">Account / Ticker</label>
+            <input id="h-acct" type="text" placeholder="MDBZ" />
           </div>
         </div>
-      </section>
-
-      <section id="product">
-        <div class="wrap">
-          <h2>[How it works heading]</h2>
-          <ol class="steps">
-            <li>
-              <span>1</span>
-              <div>
-                <strong>[Step 1 title]</strong>
-                <p>[Step 1 copy]</p>
-              </div>
-            </li>
-            <li>
-              <span>2</span>
-              <div>
-                <strong>[Step 2 title]</strong>
-                <p>[Step 2 copy]</p>
-              </div>
-            </li>
-            <li>
-              <span>3</span>
-              <div>
-                <strong>[Step 3 title]</strong>
-                <p>[Step 3 copy]</p>
-              </div>
-            </li>
-          </ol>
-
-          <table class="compare">
-            <caption>[Comparison heading]</caption>
-            <thead>
-              <tr>
-                <th></th>
-                <th scope="col">[Column A]</th>
-                <th scope="col">[Column B]</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">[Row 1]</th>
-                <td>[A]</td>
-                <td>[B]</td>
-              </tr>
-              <tr>
-                <th scope="row">[Row 2]</th>
-                <td>[A]</td>
-                <td>[B]</td>
-              </tr>
-              <tr>
-                <th scope="row">[Row 3]</th>
-                <td>[A]</td>
-                <td>[B]</td>
-              </tr>
-            </tbody>
-          </table>
+        <div id="h-qash-fields" class="field hidden">
+          <label for="h-qno">14-Char Qash Routing Number</label>
+          <input id="h-qno" type="text" placeholder="QASHQAX4242426" />
         </div>
-      </section>
+        <div class="field">
+          <label for="h-label">Display Label (optional)</label>
+          <input id="h-label" type="text" placeholder="EmmDubz Primary" />
+        </div>
+        <button class="btn" type="submit">Save Handle</button>
+      </form>
+      <div id="h-result" class="result-box hidden"></div>
+    </section>
 
-      <section id="banks">
-        <div class="wrap split">
-          <div>
-            <h2>[Banks heading]</h2>
-            <p>[Banks intro]</p>
-            <p class="members">[Members line]</p>
+    <section id="tab-checkout" class="card hidden">
+      <h2>Create Hosted Payment Link</h2>
+      <p style="color:var(--muted);font-size:13.5px;margin:0 0 16px;">Generate a shareable checkout link that accepts both RB Interbank and Qash payments.</p>
+      <form onsubmit="createIntent(event)">
+        <div class="row">
+          <div class="field" style="flex:2;min-width:220px;">
+            <label for="c-merchant">Merchant / Store Name</label>
+            <input id="c-merchant" type="text" placeholder="Redmont Exchange" required />
           </div>
-          <ol class="hooks">
-            <li>
-              <code>lookup</code>
-              <p>[What lookup does]</p>
-            </li>
-            <li>
-              <code>debit</code>
-              <p>[What debit does]</p>
-            </li>
-            <li>
-              <code>credit</code>
-              <p>[What credit does]</p>
-            </li>
-          </ol>
+          <div class="field" style="flex:1;min-width:140px;">
+            <label for="c-amount">Amount (RMD)</label>
+            <input id="c-amount" type="number" step="0.01" min="0.01" placeholder="250.00" required />
+          </div>
         </div>
-      </section>
-    </main>
+        <div class="field">
+          <label for="c-dest">Destination (Handle, Bank:Ticker, or Qash Routing)</label>
+          <input id="c-dest" type="text" placeholder="EmmDubz or DRB:MDBZ" required />
+        </div>
+        <div class="field">
+          <label for="c-memo">Memo / Invoice ID</label>
+          <input id="c-memo" type="text" placeholder="Order #1042" />
+        </div>
+        <button class="btn" type="submit">Create Payment Link</button>
+      </form>
+      <div id="c-result" class="result-box hidden"></div>
+    </section>
+  </main>
 
-    <footer>
-      <div class="wrap bar">
-        <span>[Footer]</span>
-        <a href="https://github.com/EmmDubz/RB-Interbank">GitHub</a>
-      </div>
-    </footer>
-  </body>
+  <script>
+    let timer = null;
+    function showTab(id, btn) {
+      document.querySelectorAll('section.card').forEach(s => s.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.remove('hidden');
+      btn.classList.add('active');
+    }
+    function toggleHandleRail() {
+      const rail = document.getElementById('h-rail').value;
+      document.getElementById('h-rb-fields').classList.toggle('hidden', rail === 'qash');
+      document.getElementById('h-qash-fields').classList.toggle('hidden', rail !== 'qash');
+    }
+    function debouncedClassify() {
+      clearTimeout(timer);
+      timer = setTimeout(classifyNow, 150);
+    }
+    async function classifyNow() {
+      const q = document.getElementById('term-input').value.trim();
+      const badge = document.getElementById('rail-badge');
+      if (!q) {
+        badge.innerHTML = '<span class="badge badge-rb">Type a recipient to detect rail</span>';
+        return;
+      }
+      const res = await fetch('/v1/classify', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({query: q})
+      });
+      const d = await res.json();
+      if (d.rail === 'qash') {
+        const partner = d.qash_partner_name ? ` · ${d.qash_partner_name}` : '';
+        badge.innerHTML = `<span class="badge badge-qash">Qash Clearing (M-009)${partner}</span>`;
+      } else if (d.resolved_handle) {
+        badge.innerHTML = `<span class="badge badge-rb">RB Handle &rarr; ${d.bank}:${d.account} (Instant)</span>`;
+      } else {
+        const target = d.bank ? `${d.bank}:${d.account}` : d.account;
+        badge.innerHTML = `<span class="badge badge-rb">RB Direct &middot; ${target}</span>`;
+      }
+    }
+    async function lookupRecipient() {
+      const q = document.getElementById('term-input').value.trim();
+      const box = document.getElementById('term-result');
+      if (!q) return;
+      await classifyNow();
+      const res = await fetch('/hub/v1/lookup', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({query: q})
+      });
+      const d = await res.json();
+      box.classList.remove('hidden');
+      if (!d.payees || !d.payees.length) {
+        box.innerHTML = 'No direct payee record found yet. If this is a 14-char Qash routing number, it can still be routed via your bank\'s Qash key.';
+        return;
+      }
+      box.innerHTML = d.payees.map(p =>
+        `<div><strong>${p.bank}:${p.display_account || p.account}</strong> &mdash; ${p.name} <code>${p.match_reason}</code></div>`
+      ).join('');
+    }
+    async function saveHandle(e) {
+      e.preventDefault();
+      const rail = document.getElementById('h-rail').value;
+      const body = {
+        handle: document.getElementById('h-name').value.trim(),
+        rail,
+        bank_code: document.getElementById('h-bank').value.trim(),
+        account_id: document.getElementById('h-acct').value.trim(),
+        qash_routing_no: document.getElementById('h-qno').value.trim(),
+        label: document.getElementById('h-label').value.trim()
+      };
+      const res = await fetch('/v1/handles', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
+      });
+      const d = await res.json();
+      const box = document.getElementById('h-result');
+      box.classList.remove('hidden');
+      if (d.error) { box.textContent = d.error; return; }
+      const h = d.handle;
+      const dest = h.rail === 'qash' ? h.qash_routing_no : `${h.bank_code}:${h.account_id}`;
+      box.innerHTML = `Saved <code>@${h.display_handle}</code> &rarr; <code>${dest}</code> (${h.rail})`;
+    }
+    async function createIntent(e) {
+      e.preventDefault();
+      const amountCents = Math.round(parseFloat(document.getElementById('c-amount').value) * 100);
+      const res = await fetch('/v1/payment-intents', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          merchant_name: document.getElementById('c-merchant').value.trim(),
+          amount_cents: amountCents,
+          destination: document.getElementById('c-dest').value.trim(),
+          memo: document.getElementById('c-memo').value.trim()
+        })
+      });
+      const d = await res.json();
+      const box = document.getElementById('c-result');
+      box.classList.remove('hidden');
+      if (d.error) { box.textContent = d.error; return; }
+      const url = location.origin + d.checkout_url;
+      box.innerHTML = `Payment link ready: <a href="${d.checkout_url}" style="color:var(--orange);font-weight:700;">${url} &rarr;</a>`;
+    }
+  </script>
+</body>
 </html>

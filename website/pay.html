@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Checkout · RB Interbank</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,600;1,600;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">RB Interbank</a>
+    <nav class="nav"><a href="/">Terminal</a><a href="https://api.rbsoft.dev/docs/interbank">Docs</a></nav>
+  </header>
+  <main class="wrap" style="max-width:560px;">
+    <div id="checkout-card" class="card">
+      <p style="color:var(--muted);">Loading payment details...</p>
+    </div>
+  </main>
+  <script>
+    const intentId = location.pathname.split('/').pop();
+    async function loadIntent() {
+      const res = await fetch('/v1/payment-intents/' + intentId);
+      const root = document.getElementById('checkout-card');
+      if (!res.ok) { root.innerHTML = '<h2>Payment Link Not Found</h2>'; return; }
+      const { intent } = await res.json();
+      const amt = (intent.amount_cents / 100).toLocaleString(undefined, {minimumFractionDigits: 2});
+      if (intent.status === 'PAID') {
+        root.innerHTML = `
+          <span class="badge badge-rb">PAID</span>
+          <h2 style="margin-top:12px;">${intent.merchant_name}</h2>
+          <div style="font-size:28px;font-weight:800;margin:8px 0;">R$ ${amt}</div>
+          <p style="color:var(--muted);font-size:13.5px;">Reference: <code>${intent.tx_ref}</code></p>
+        `;
+        return;
+      }
+      root.innerHTML = `
+        <span class="badge ${intent.destination_rail === 'qash' ? 'badge-qash' : 'badge-rb'}">
+          ${intent.destination_rail === 'qash' ? 'Qash + RB Checkout' : 'RB Direct Checkout'}
+        </span>
+        <h2 style="margin-top:12px;">${intent.merchant_name}</h2>
+        <div style="font-size:32px;font-weight:800;margin:8px 0;">R$ ${amt}</div>
+        ${intent.memo ? `<p style="color:var(--muted);font-size:13.5px;margin:0 0 16px;">Memo: ${intent.memo}</p>` : ''}
+        <form onsubmit="submitPay(event)">
+          <div class="field">
+            <label for="payer-in">Your Handle, Bank:Ticker, or 14-char Qash Routing</label>
+            <input id="payer-in" type="text" placeholder="e.g. EmmDubz, DRB:EDH, or QASHQAX4242426" oninput="detectPayer()" required />
+          </div>
+          <div id="payer-rail" style="margin-bottom:14px;"></div>
+          <button class="btn" type="submit" style="width:100%;">Confirm &amp; Pay R$ ${amt}</button>
+        </form>
+      `;
+    }
+    async function detectPayer() {
+      const q = document.getElementById('payer-in').value.trim();
+      const el = document.getElementById('payer-rail');
+      if (!q) { el.innerHTML = ''; return; }
+      const res = await fetch('/v1/classify', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query:q})});
+      const d = await res.json();
+      el.innerHTML = d.rail === 'qash'
+        ? '<span class="badge badge-qash">Paying via Qash Clearing House</span>'
+        : '<span class="badge badge-rb">Paying via RB Interbank Direct</span>';
+    }
+    async function submitPay(e) {
+      e.preventDefault();
+      const payer = document.getElementById('payer-in').value.trim();
+      const res = await fetch('/v1/payment-intents/' + intentId + '/pay', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({payer})
+      });
+      if (res.ok) loadIntent();
+    }
+    loadIntent();
+  </script>
+</body>
+</html>
