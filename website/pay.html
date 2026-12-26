@@ -3,13 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Hosted Checkout · RB Interbank</title>
-  <meta name="description" content="Isolated RB Interbank hosted checkout. Pay securely via 12-digit RB Debit or Credit Card with Discord DM &amp; Authenticator 2FA, universal handle, bank ticker, Qash, or in-game /pay RB." />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="Hosted Checkout · RB Interbank" />
-  <meta property="og:description" content="Protected RB Interbank checkout — merchants never see your card details." />
-  <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
-  <meta name="twitter:card" content="summary" />
+  <title>Checkout · RB Interbank</title>
+  <meta name="description" content="RB Interbank card checkout." />
   <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,25 +25,13 @@
     </div>
   </header>
 
-  <main class="app-wrap" style="max-width:520px;">
+  <main class="app-wrap" style="max-width:480px;">
     <div class="popup-brandbar">
       <img src="/assets/rbinterbank-color-navy.png" alt="RB Interbank" />
-      <span class="badge badge-rb">Isolated Secure Popup</span>
-    </div>
-
-    <div class="step-bar" id="step-bar" aria-label="Checkout progress">
-      <div class="step-item active" id="st-1">1. Review</div>
-      <div class="step-item" id="st-2">2. Authorize</div>
-      <div class="step-item" id="st-3">3. Paid</div>
     </div>
 
     <div id="checkout-card" class="card">
-      <p class="sub">Loading secure checkout session...</p>
-    </div>
-
-    <div class="shield-card" style="text-align:center;">
-      <strong>Protected by RB Interbank Hosted Checkout</strong>
-      <p>Card details stay exclusively on <code>interbank.rbsoft.dev</code> over TLS and convert into single-use merchant-locked tokens. The merchant never sees your card number or CVV.</p>
+      <p class="sub">Loading checkout...</p>
     </div>
   </main>
 
@@ -60,8 +43,7 @@
       </a>
       <div class="footer-right">
         <a href="/privacy">Privacy</a>
-        <a href="https://rbsoft.dev/">RBSoft</a>
-        <span>&copy; 2026 RBSoft</span>
+        <span>&copy; 2026 RB Interbank</span>
       </div>
     </div>
   </footer>
@@ -82,25 +64,13 @@
     let meState = null;
     let selectedSavedCardId = null;
 
-    const SEC_LABELS = { auto: '1-Click Auto', cvv: 'CVV', '2fa': '2FA', cvv_and_2fa: 'CVV + 2FA' };
+    const SEC_LABELS = { auto: '1-Click', cvv: 'CVV', '2fa': '2FA', cvv_and_2fa: 'CVV + 2FA' };
 
     function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
     function fmtRmd(c) { return 'R$ ' + (Number(c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-    function setStep(n) {
-      for (let i = 1; i <= 3; i++) {
-        const el = document.getElementById('st-' + i);
-        el.className = 'step-item' + (i < n ? ' done' : (i === n ? ' active' : ''));
-      }
-    }
     function formatCardInput(el) {
       const digits = el.value.replace(/\D/g, '').slice(0, 12);
       el.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
-    }
-    function switchMethod(method, btn) {
-      document.querySelectorAll('.method-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('pane-card').classList.toggle('hidden', method !== 'card');
-      document.getElementById('pane-account').classList.toggle('hidden', method !== 'account');
     }
     function stopChallengePolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
 
@@ -140,7 +110,7 @@
             tx_ref: sessionData.tx_ref || sessionData.last_tx_ref || '',
             amount_cents: sessionData.amount_cents,
             status: 'PAID',
-            payment_method: sessionData.payment_method || 'account',
+            payment_method: sessionData.payment_method || 'rb_card',
             card_last4: sessionData.card_last4 || ''
           }, '*');
         } catch (e) {}
@@ -152,7 +122,7 @@
       const endpoint = isPayCode ? '/v1/pay-codes/' + encodeURIComponent(targetId) : '/v1/payment-intents/' + encodeURIComponent(targetId);
       const res = await fetch(endpoint);
       if (!res.ok) {
-        root.innerHTML = '<h2>Checkout Session Not Found</h2><p class="sub">This payment link or code may have expired or does not exist.</p>';
+        root.innerHTML = '<h2>Payment Not Found</h2><p class="sub">This payment link or code may have expired.</p>';
         return;
       }
       const data = await res.json();
@@ -162,7 +132,6 @@
       const amt = fmtRmd(s.amount_cents);
 
       if (s.status !== 'OPEN') {
-        setStep(3);
         if (justPaid && s.status === 'PAID') notifyMerchantOpener(s);
         const cardVisual = (s.card_last4 && lastCardDesign) ? renderMiniCard(lastCardDesign, lastBankName, s.card_last4, lastCardType) : '';
         root.innerHTML = `
@@ -170,96 +139,73 @@
             <div class="paid-ring">
               <svg viewBox="0 0 36 36"><path d="M8 19l7 7 13-15"/></svg>
             </div>
-            <span class="badge ${s.status === 'PAID' ? 'badge-rb' : 'badge-red'}">${esc(s.status)}</span>
-            <h2 style="margin-top:10px;">Paid ${esc(payeeName)}</h2>
-            <div class="blind-amount">${amt} <span style="font-size:0.9rem;color:var(--ink-muted);font-style:normal;">${esc(s.currency || 'RMD')}</span></div>
+            <h2 style="margin-top:8px;">Paid ${esc(payeeName)}</h2>
+            <div class="blind-amount">${amt}</div>
             ${cardVisual}
-            ${(s.tx_ref || s.last_tx_ref) ? `<p class="sub" style="margin-top:8px;">Reference: <code>${esc(s.tx_ref || s.last_tx_ref)}</code></p>` : ''}
-            ${s.card_last4 ? `<p class="sub">Settled via RB Card ending in <code>${esc(s.card_last4)}</code></p>` : ''}
-            ${isPopup ? `<button class="btn" type="button" onclick="window.close()" style="margin-top:8px;">Return to Store</button>` : ''}
+            ${(s.tx_ref || s.last_tx_ref) ? `<p class="sub" style="margin-top:6px;">Ref: <code>${esc(s.tx_ref || s.last_tx_ref)}</code></p>` : ''}
+            ${isPopup ? `<button class="btn" type="button" onclick="window.close()" style="margin-top:8px;">Done</button>` : ''}
           </div>`;
         return;
       }
 
-      setStep(1);
       const avatarHtml = isPayCode && s.payee_avatar_url ? `<img class="avatar" src="${esc(s.payee_avatar_url)}" alt="" />` : '';
       const ingameHint = isPayCode
-        ? `<div class="result-box" style="margin-top:12px;font-size:0.82rem;"><strong>In-Game Option:</strong> Run <code>/pay RB ${(s.amount_cents / 100).toFixed(2)}</code> with memo <code>${esc(s.code)}</code></div>`
+        ? `<p class="sub" style="margin:14px 0 0;font-size:0.8rem;text-align:center;">In-game: <code>/pay RB ${(s.amount_cents / 100).toFixed(2)}</code> with memo <code>${esc(s.code)}</code></p>`
         : '';
 
       root.innerHTML = `
-        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-          <span class="badge ${isPayCode ? 'badge-code' : 'badge-rb'}">${isPayCode ? `Blind Pay Code · ${esc(s.code)}` : 'Hosted Checkout'}</span>
-          <span style="font-size:0.78rem;color:var(--ink-muted);">Destination private</span>
-        </div>
-        <div class="row" style="gap:12px;margin-top:8px;">
+        <div class="row" style="gap:12px;margin-bottom:6px;">
           ${avatarHtml}
           <div>
-            <div style="font-size:0.84rem;color:var(--ink-muted);">You&rsquo;re paying</div>
+            <div style="font-size:0.82rem;color:var(--ink-muted);">${isPayCode ? `Pay Code · ${esc(s.code)}` : 'Pay'}</div>
             <h2 style="margin:2px 0 0;">${esc(payeeName)}</h2>
           </div>
         </div>
-        <div class="blind-amount" style="margin:12px 0 6px;">${amt} <span style="font-size:0.9rem;color:var(--ink-muted);font-style:normal;">${esc(s.currency || 'RMD')}</span></div>
-        ${s.memo ? `<p class="sub" style="margin-bottom:14px;">Note: ${esc(s.memo)}</p>` : '<div style="height:8px;"></div>'}
+        <div class="blind-amount" style="margin:8px 0 4px;">${amt}</div>
+        ${s.memo ? `<p class="sub" style="margin:0 0 14px;">${esc(s.memo)}</p>` : '<div style="height:10px;"></div>'}
 
-        <div class="tabs">
-          <button class="tab-btn method-tab active" type="button" onclick="switchMethod('card', this)">RB Card (12-Digit)</button>
-          <button class="tab-btn method-tab" type="button" onclick="switchMethod('account', this)">Handle / Bank / Qash</button>
-        </div>
+        <div id="saved-wallet-box" style="margin-bottom:14px;"></div>
 
-        <div id="pane-card">
-          <div id="saved-wallet-box" style="margin-bottom:14px;"></div>
-
-          <details id="manual-card-wrap" open>
-            <summary id="manual-card-summary" style="cursor:pointer;font-size:0.84rem;font-weight:600;color:var(--ink-muted);margin-bottom:10px;">Type 12-digit card details manually</summary>
-            <form id="card-form" onsubmit="submitCard(event)">
-              <div class="field"><label for="c-pan">12-Digit RB Card Number</label><input id="c-pan" type="text" inputmode="numeric" maxlength="14" placeholder="4100 1234 5678" oninput="formatCardInput(this)" autocomplete="off" required /></div>
-              <div class="row">
-                <div class="field"><label for="c-exp">Expiry (MM/YY)</label><input id="c-exp" type="text" maxlength="5" placeholder="12/29" autocomplete="off" required /></div>
-                <div class="field"><label for="c-cvv">CVV</label><input id="c-cvv" type="password" inputmode="numeric" maxlength="3" placeholder="123" autocomplete="off" required /></div>
-              </div>
-              <button id="card-submit-btn" class="btn" type="submit" style="width:100%;">Confirm &amp; Pay ${amt}</button>
-            </form>
-          </details>
-
-          <div id="challenge-box" class="result-box hidden">
-            <div id="challenge-card-preview"></div>
-            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-              <strong>2FA Confirmation Required</strong>
-              <span id="challenge-status-pill" class="badge badge-code">Waiting for approval...</span>
+        <details id="manual-card-wrap" open>
+          <summary style="cursor:pointer;font-size:0.84rem;font-weight:600;color:var(--ink-muted);margin-bottom:10px;">Pay with 12-digit RB Card</summary>
+          <form id="card-form" onsubmit="submitCard(event)">
+            <div class="field"><label for="c-pan">Card Number</label><input id="c-pan" type="text" inputmode="numeric" maxlength="14" placeholder="4100 1234 5678" oninput="formatCardInput(this)" autocomplete="off" autofocus required /></div>
+            <div class="row">
+              <div class="field"><label for="c-exp">Expiry</label><input id="c-exp" type="text" maxlength="5" placeholder="MM/YY" autocomplete="off" required /></div>
+              <div class="field"><label for="c-cvv">CVV</label><input id="c-cvv" type="password" inputmode="numeric" maxlength="3" placeholder="123" autocomplete="off" required /></div>
             </div>
-            <p id="challenge-desc" class="sub" style="margin:0 0 12px;"></p>
+            <button id="card-submit-btn" class="btn" type="submit" style="width:100%;">Pay ${amt}</button>
+          </form>
+        </details>
 
-            <div class="field">
-              <label for="c-otp">Enter 6-Digit Authenticator Code (Google Auth / NordPass) or Backup OTP</label>
-              <div class="row" style="align-items:center;">
-                <input id="c-otp" type="text" inputmode="numeric" maxlength="6" placeholder="123456" style="flex:1;" />
-                <button class="btn btn-sm" type="button" onclick="verifyChallenge(this)">Verify Code</button>
-              </div>
-            </div>
+        <div id="challenge-box" class="result-box hidden">
+          <div id="challenge-card-preview"></div>
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+            <strong>2FA Verification</strong>
+            <span id="challenge-status-pill" class="badge badge-code">Waiting...</span>
+          </div>
+          <p id="challenge-desc" class="sub" style="margin:0 0 12px;"></p>
 
-            <div class="shield-card" style="margin-top:10px;">
-              <strong style="font-size:0.8rem;">Or Approve via Bank Discord DM (Sandbox Simulator)</strong>
-              <p id="challenge-preview" style="margin-bottom:10px;"></p>
-              <div class="row" style="gap:8px;">
-                <button class="btn btn-sm" type="button" onclick="simulateBankDm('approve', false, this)">Accept in DM</button>
-                <button class="btn-ghost btn-sm" type="button" onclick="simulateBankDm('deny', false, this)">Deny</button>
-                <button class="btn-danger" type="button" onclick="simulateBankDm('deny', true, this)">Deny &amp; Freeze</button>
-              </div>
+          <div class="field">
+            <label for="c-otp">6-Digit Authenticator or Backup Code</label>
+            <div class="row" style="align-items:center;">
+              <input id="c-otp" type="text" inputmode="numeric" maxlength="6" placeholder="123456" style="flex:1;" />
+              <button class="btn btn-sm" type="button" onclick="verifyChallenge(this)">Verify</button>
             </div>
           </div>
-          <div id="card-err" role="alert" style="margin-top:10px;font-size:0.86rem;color:var(--red);"></div>
-        </div>
 
-        <div id="pane-account" class="hidden">
-          <form onsubmit="submitAccount(event)">
-            <div class="field"><label for="payer-in">Your Handle, Bank:Ticker, or 14-char Qash Routing</label><input id="payer-in" type="text" maxlength="80" placeholder="@EmmDubz, DRB:MDBZ, or QASHQAX4242426" oninput="detectPayer()" required /></div>
-            <div id="payer-rail" style="margin-bottom:14px;"></div>
-            <button id="acct-submit-btn" class="btn" type="submit" style="width:100%;">Confirm &amp; Pay ${amt}</button>
-          </form>
-          ${ingameHint}
-          <div id="acct-err" role="alert" style="margin-top:10px;font-size:0.86rem;color:var(--red);"></div>
-        </div>`;
+          <div class="shield-card" style="margin-top:10px;">
+            <strong style="font-size:0.8rem;">Bank Discord DM</strong>
+            <p id="challenge-preview" style="margin-bottom:10px;"></p>
+            <div class="row" style="gap:8px;">
+              <button class="btn btn-sm" type="button" onclick="simulateBankDm('approve', false, this)">Accept</button>
+              <button class="btn-ghost btn-sm" type="button" onclick="simulateBankDm('deny', false, this)">Deny</button>
+              <button class="btn-danger" type="button" onclick="simulateBankDm('deny', true, this)">Deny &amp; Freeze</button>
+            </div>
+          </div>
+        </div>
+        <div id="card-err" role="alert" style="margin-top:10px;font-size:0.86rem;color:var(--red);"></div>
+        ${ingameHint}`;
 
       loadSavedWallet(amt);
     }
@@ -275,20 +221,16 @@
 
       if (!meState.authenticated) {
         box.innerHTML = `
-          <div class="result-box" style="margin-top:0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div style="font-size:0.84rem;"><strong>Have saved RB Cards?</strong><div style="color:var(--ink-muted);font-size:0.78rem;">Sign in with Discord for 1-click checkout</div></div>
-            <a class="btn btn-sm" style="background:#5865F2;border-color:#5865F2;" href="${esc(meState.login_url)}">Sign in with Discord</a>
-          </div>`;
+          <a class="btn-ghost" style="width:100%;justify-content:center;gap:8px;font-size:0.86rem;" href="${esc(meState.login_url)}">Sign in with Discord for saved cards</a>`;
         return;
       }
 
       const cards = meState.cards || [];
       if (!cards.length) {
-        box.innerHTML = `<div class="result-box" style="margin-top:0;font-size:0.82rem;">Signed in as <strong>@${esc(meState.user.username)}</strong> &middot; No active RB Cards yet. Enter a card below or <a href="/app#cards" target="_blank" style="color:var(--orange);font-weight:600;">issue one</a>.</div>`;
+        box.innerHTML = `<p class="sub" style="margin:0;font-size:0.8rem;">Signed in as <strong>@${esc(meState.user.username)}</strong> &middot; <a href="/app#cards" target="_blank" style="color:var(--orange);">Add a card</a></p>`;
         return;
       }
 
-      // Collapse manual entry by default when user has saved cards
       const manualWrap = document.getElementById('manual-card-wrap');
       if (manualWrap) manualWrap.removeAttribute('open');
       if (!selectedSavedCardId || !cards.some(c => c.card_id === selectedSavedCardId)) {
@@ -304,12 +246,11 @@
       const sel = cards.find(c => c.card_id === selectedSavedCardId) || cards[0];
       const mode = sel.effective_quick_pay_mode || 'cvv';
       const needsCvv = mode === 'cvv' || mode === 'cvv_and_2fa';
-      const btnLabel = mode === 'auto' ? `Pay ${amt} (1-Click)` : (mode === '2fa' ? `Verify 2FA & Pay ${amt}` : `Pay ${amt}`);
 
       box.innerHTML = `
         <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-          <span style="font-size:0.82rem;color:var(--ink-muted);">Signed in as <strong style="color:var(--ink);">@${esc(meState.user.username)}</strong></span>
-          <a href="/app#cards" target="_blank" style="font-size:0.76rem;color:var(--orange);text-decoration:none;font-weight:600;">Security settings &rarr;</a>
+          <span style="font-size:0.8rem;color:var(--ink-muted);">@${esc(meState.user.username)}</span>
+          <a href="/app#cards" target="_blank" style="font-size:0.76rem;color:var(--orange);text-decoration:none;font-weight:600;">Security</a>
         </div>
         <div style="display:grid;gap:8px;margin-bottom:12px;">
           ${cards.map(c => {
@@ -318,75 +259,26 @@
             const swatch = d.image_url ? `background-image:url('${esc(d.image_url)}');background-size:cover;` : `background:linear-gradient(135deg,${esc(d.bg_color || '#16325C')},${esc(d.accent_color || '#0E1E38')});`;
             const m = c.effective_quick_pay_mode || 'cvv';
             return `<button type="button" onclick="selectSavedCard('${esc(c.card_id)}')" style="width:100%;text-align:left;padding:10px 12px;border-radius:10px;border:2px solid ${active ? 'var(--orange)' : 'var(--rule)'};background:${active ? 'var(--bg-soft)' : 'var(--bg)'};cursor:pointer;display:flex;align-items:center;gap:12px;">
-              <div style="${swatch}width:52px;height:34px;border-radius:5px;flex-shrink:0;position:relative;box-shadow:0 2px 6px rgba(0,0,0,0.2);">
-                <span style="position:absolute;bottom:2px;right:4px;font-family:'Archivo',sans-serif;font-style:italic;font-weight:800;font-size:0.55rem;color:#fff;">RB</span>
+              <div style="${swatch}width:48px;height:32px;border-radius:5px;flex-shrink:0;position:relative;">
+                <span style="position:absolute;bottom:2px;right:4px;font-family:'Archivo',sans-serif;font-style:italic;font-weight:800;font-size:0.52rem;color:#fff;">RB</span>
               </div>
               <div style="flex:1;min-width:0;">
-                <div style="font-weight:700;font-size:0.88rem;color:var(--ink);">${esc(c.bank_name || c.bank_code)} ${c.card_type === 'credit' ? '<span class="badge badge-amber" style="margin-left:4px;">CREDIT</span>' : ''}</div>
-                <div style="font-size:0.78rem;color:var(--ink-muted);"><code>${esc(c.masked_pan)}</code> &middot; Exp ${esc(c.expiry)}</div>
+                <div style="font-weight:700;font-size:0.86rem;color:var(--ink);">${esc(c.bank_name || c.bank_code)} ${c.card_type === 'credit' ? '<span class="badge badge-amber" style="margin-left:4px;">CREDIT</span>' : ''}</div>
+                <div style="font-size:0.76rem;color:var(--ink-muted);"><code>${esc(c.masked_pan)}</code> &middot; ${esc(c.expiry)}</div>
               </div>
               <span class="badge ${m === 'auto' ? 'badge-rb' : 'badge-code'}">${esc(SEC_LABELS[m] || m)}</span>
             </button>`;
           }).join('')}
         </div>
-        <form onsubmit="submitSavedCard(event)" style="margin-bottom:4px;">
-          ${needsCvv ? `<div class="field" style="margin-bottom:10px;"><label for="saved-cvv">Enter 3-Digit CVV for card ending in ${esc(sel.last4)}</label><input id="saved-cvv" type="password" inputmode="numeric" maxlength="3" placeholder="123" autocomplete="off" required /></div>` : ''}
-          <button id="saved-pay-btn" class="btn" type="submit" style="width:100%;">${btnLabel}</button>
+        <form onsubmit="submitSavedCard(event)">
+          ${needsCvv ? `<div class="field" style="margin-bottom:10px;"><label for="saved-cvv">CVV for •••• ${esc(sel.last4)}</label><input id="saved-cvv" type="password" inputmode="numeric" maxlength="3" placeholder="123" autocomplete="off" required /></div>` : ''}
+          <button id="saved-pay-btn" class="btn" type="submit" style="width:100%;">Pay ${amt}</button>
         </form>`;
     }
 
     function selectSavedCard(cardId) {
       selectedSavedCardId = cardId;
       if (activeSession) renderSavedCardsPicker(fmtRmd(activeSession.amount_cents));
-    }
-
-    async function submitSavedCard(e) {
-      e.preventDefault();
-      const err = document.getElementById('card-err');
-      const btn = document.getElementById('saved-pay-btn');
-      err.textContent = '';
-      if (btn) { btn.disabled = true; btn.textContent = 'Authorizing...'; }
-      setStep(2);
-      try {
-        const cvvEl = document.getElementById('saved-cvv');
-        const payload = { card_id: selectedSavedCardId, cvv: cvvEl ? cvvEl.value.trim() : '' };
-        if (isPayCode) payload.pay_code = targetId;
-        else payload.intent_id = targetId;
-
-        const res = await fetch('/v1/cards/tokenize-saved', {
-          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
-        });
-        const d = await res.json();
-        if (!res.ok) {
-          setStep(1);
-          err.textContent = d.error || 'Card authorization declined';
-          return;
-        }
-        lastCardDesign = d.card_design || null;
-        lastBankName = d.bank_name || d.bank_code || '';
-        lastCardType = d.card_type || 'debit';
-
-        if (d.status === 'challenge_required') {
-          activeChallengeId = d.challenge_id;
-          document.getElementById('saved-wallet-box').classList.add('hidden');
-          document.getElementById('manual-card-wrap').classList.add('hidden');
-          document.getElementById('challenge-box').classList.remove('hidden');
-          document.getElementById('challenge-card-preview').innerHTML = renderMiniCard(lastCardDesign, lastBankName, d.card_last4, lastCardType);
-          const totpMsg = d.totp_enrolled
-            ? 'Enter the 6-digit code from your Authenticator app (Google Auth / NordPass), or approve the Discord DM from '
-            : 'Approve the Discord DM from ';
-          document.getElementById('challenge-desc').textContent = `${totpMsg}${lastBankName} for card ending in ${d.card_last4}.`;
-          document.getElementById('challenge-preview').textContent = `Backup OTP (sandbox): ${d.approval_code_preview}`;
-          startChallengePolling(d.challenge_id);
-          return;
-        }
-        await completeWithCardToken(d.card_token);
-      } finally {
-        if (btn && activeSession) {
-          btn.disabled = false;
-          renderSavedCardsPicker(fmtRmd(activeSession.amount_cents));
-        }
-      }
     }
 
     async function completeWithCardToken(token) {
@@ -412,10 +304,78 @@
             const pill = document.getElementById('challenge-status-pill');
             pill.className = 'badge badge-red';
             pill.textContent = c.status;
-            document.getElementById('card-err').textContent = c.status === 'DENIED' ? 'Payment declined in issuing bank Discord DM.' : '2FA approval ' + c.status.toLowerCase() + '.';
+            document.getElementById('card-err').textContent = c.status === 'DENIED' ? 'Payment declined.' : '2FA ' + c.status.toLowerCase() + '.';
           }
         } catch (e) {}
       }, 1500);
+    }
+
+    function showChallenge(d) {
+      activeChallengeId = d.challenge_id;
+      const sw = document.getElementById('saved-wallet-box');
+      const mw = document.getElementById('manual-card-wrap');
+      if (sw) sw.classList.add('hidden');
+      if (mw) mw.classList.add('hidden');
+      document.getElementById('challenge-box').classList.remove('hidden');
+      document.getElementById('challenge-card-preview').innerHTML = renderMiniCard(lastCardDesign, lastBankName, d.card_last4, lastCardType);
+      document.getElementById('challenge-desc').textContent = d.totp_enrolled
+        ? `Enter your Authenticator code or approve the Discord DM from ${lastBankName}.`
+        : `Approve the Discord DM from ${lastBankName} for card •••• ${d.card_last4}.`;
+      document.getElementById('challenge-preview').textContent = `Code: ${d.approval_code_preview}`;
+      startChallengePolling(d.challenge_id);
+    }
+
+    async function submitSavedCard(e) {
+      e.preventDefault();
+      const err = document.getElementById('card-err');
+      const btn = document.getElementById('saved-pay-btn');
+      err.textContent = '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Paying...'; }
+      try {
+        const cvvEl = document.getElementById('saved-cvv');
+        const payload = { card_id: selectedSavedCardId, cvv: cvvEl ? cvvEl.value.trim() : '' };
+        if (isPayCode) payload.pay_code = targetId;
+        else payload.intent_id = targetId;
+        const res = await fetch('/v1/cards/tokenize-saved', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+        const d = await res.json();
+        if (!res.ok) { err.textContent = d.error || 'Card declined'; return; }
+        lastCardDesign = d.card_design || null;
+        lastBankName = d.bank_name || d.bank_code || '';
+        lastCardType = d.card_type || 'debit';
+        if (d.status === 'challenge_required') { showChallenge(d); return; }
+        await completeWithCardToken(d.card_token);
+      } finally {
+        if (btn && activeSession) { btn.disabled = false; renderSavedCardsPicker(fmtRmd(activeSession.amount_cents)); }
+      }
+    }
+
+    async function submitCard(e) {
+      e.preventDefault();
+      const err = document.getElementById('card-err');
+      const btn = document.getElementById('card-submit-btn');
+      err.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Paying...';
+      try {
+        const payload = {
+          card_number: document.getElementById('c-pan').value.trim(),
+          expiry: document.getElementById('c-exp').value.trim(),
+          cvv: document.getElementById('c-cvv').value.trim()
+        };
+        if (isPayCode) payload.pay_code = targetId;
+        else payload.intent_id = targetId;
+        const res = await fetch('/v1/cards/tokenize', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+        const d = await res.json();
+        if (!res.ok) { err.textContent = d.error || 'Card declined'; return; }
+        lastCardDesign = d.card_design || null;
+        lastBankName = d.bank_name || d.bank_code || '';
+        lastCardType = d.card_type || 'debit';
+        if (d.status === 'challenge_required') { showChallenge(d); return; }
+        await completeWithCardToken(d.card_token);
+      } finally {
+        btn.disabled = false;
+        if (activeSession) btn.textContent = 'Pay ' + fmtRmd(activeSession.amount_cents);
+      }
     }
 
     async function simulateBankDm(decision, freezeCard, btn) {
@@ -426,89 +386,30 @@
           body: JSON.stringify({ decision, freeze_card: freezeCard })
         });
         const d = await res.json();
-        if (!res.ok) { document.getElementById('card-err').textContent = d.error || 'Decision failed'; return; }
+        if (!res.ok) { document.getElementById('card-err').textContent = d.error || 'Failed'; return; }
         stopChallengePolling();
-        if (d.status === 'APPROVED' && d.card_token) { await completeWithCardToken(d.card_token); }
-        else {
-          const pill = document.getElementById('challenge-status-pill');
-          pill.className = 'badge badge-red';
-          pill.textContent = d.card_frozen ? 'DENIED & FROZEN' : 'DENIED';
-          document.getElementById('card-err').textContent = d.card_frozen ? 'Payment denied and card frozen.' : 'Payment denied via issuing bank 2FA.';
+        if (d.status === 'APPROVED' && d.card_token) {
+          await completeWithCardToken(d.card_token);
+        } else {
+          document.getElementById('card-err').textContent = d.card_frozen ? 'Denied and card frozen.' : 'Payment denied.';
         }
       } finally { btn.disabled = false; }
-    }
-
-    async function submitCard(e) {
-      e.preventDefault();
-      const btn = document.getElementById('card-submit-btn');
-      const errEl = document.getElementById('card-err');
-      errEl.textContent = '';
-      btn.disabled = true;
-      const orig = btn.textContent;
-      btn.textContent = 'Authorizing...';
-      try {
-        const payload = { card_number: document.getElementById('c-pan').value.trim(), expiry: document.getElementById('c-exp').value.trim(), cvv: document.getElementById('c-cvv').value.trim() };
-        if (isPayCode) payload.pay_code = activeSession.code; else payload.intent_id = activeSession.intent_id;
-        const res = await fetch('/v1/cards/tokenize', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-        const d = await res.json();
-        if (!res.ok) { errEl.textContent = d.error || 'Card authorization declined'; return; }
-        lastCardDesign = d.card_design || null;
-        lastBankName = d.bank_name || d.bank_code || '';
-        lastCardType = d.card_type || 'debit';
-
-        if (d.status === 'challenge_required') {
-          setStep(2);
-          activeChallengeId = d.challenge_id;
-          document.getElementById('card-form').classList.add('hidden');
-          document.getElementById('challenge-box').classList.remove('hidden');
-          document.getElementById('challenge-card-preview').innerHTML = renderMiniCard(lastCardDesign, lastBankName, d.card_last4, lastCardType);
-          document.getElementById('challenge-desc').innerHTML = `<strong>${esc(lastBankName)}</strong> requires 2FA for <strong>${fmtRmd(d.amount_cents)}</strong> at <strong>${esc(d.merchant_name)}</strong>.${d.totp_enrolled ? ' Enter your Authenticator App code or approve the Discord DM.' : ' Approve the Discord DM or enter the 6-digit backup code.'}`;
-          document.getElementById('challenge-preview').innerHTML = `Challenge <code>${esc(d.challenge_id)}</code> &middot; Backup OTP: <code>${esc(d.approval_code_preview)}</code>`;
-          startChallengePolling(d.challenge_id);
-          return;
-        }
-        setStep(2);
-        await completeWithCardToken(d.card_token);
-      } finally { btn.disabled = false; btn.textContent = orig; }
     }
 
     async function verifyChallenge(btn) {
+      const err = document.getElementById('card-err');
+      err.textContent = '';
       btn.disabled = true;
       try {
         const res = await fetch('/v1/cards/challenges/' + encodeURIComponent(activeChallengeId) + '/verify', {
-          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ otp_code: document.getElementById('c-otp').value.trim() })
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ otp_code: document.getElementById('c-otp').value.trim() })
         });
         const d = await res.json();
-        if (!res.ok) { document.getElementById('card-err').textContent = d.error || 'Invalid code'; return; }
+        if (!res.ok) { err.textContent = d.error || 'Invalid code'; return; }
         stopChallengePolling();
         await completeWithCardToken(d.card_token);
       } finally { btn.disabled = false; }
-    }
-
-    async function detectPayer() {
-      const q = document.getElementById('payer-in').value.trim();
-      const el = document.getElementById('payer-rail');
-      if (!q) { el.innerHTML = ''; return; }
-      const res = await fetch('/v1/classify', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ query: q }) });
-      const d = await res.json();
-      el.innerHTML = d.rail === 'qash' ? '<span class="badge badge-qash">Qash Clearing House</span>' : '<span class="badge badge-rb">RB Interbank Direct</span>';
-    }
-
-    async function submitAccount(e) {
-      e.preventDefault();
-      const btn = document.getElementById('acct-submit-btn');
-      const errEl = document.getElementById('acct-err');
-      errEl.textContent = '';
-      btn.disabled = true;
-      const orig = btn.textContent;
-      btn.textContent = 'Settling...';
-      try {
-        const endpoint = isPayCode ? '/v1/pay-codes/' + encodeURIComponent(targetId) + '/confirm' : '/v1/payment-intents/' + encodeURIComponent(targetId) + '/pay';
-        const res = await fetch(endpoint, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ payer: document.getElementById('payer-in').value.trim() }) });
-        const d = await res.json();
-        if (!res.ok) { errEl.textContent = d.error || 'Payment failed'; return; }
-        loadSession(true);
-      } finally { btn.disabled = false; btn.textContent = orig; }
     }
 
     loadSession();

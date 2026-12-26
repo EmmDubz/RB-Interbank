@@ -4,7 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>API Documentation · RB Interbank</title>
-  <meta name="description" content="Standalone developer documentation for RB Interbank &amp; RICS v0.2: 1-line popup checkout, 12-digit Debit &amp; Credit Cards, Card Payouts, Refunds, Blind Pay Codes, Mandates, Escrow, and In-Game /pay RB." />
+  <meta name="description" content="Standalone developer documentation for RB Interbank &amp; RICS v0.2: 1-line popup checkout, 12-digit Debit &amp; Credit Cards, Card Payouts, Refunds, Pay Codes, Mandates, Escrow, and In-Game /pay RB." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="API Documentation · RB Interbank" />
+  <meta property="og:description" content="Developer reference for RB Interbank &amp; RICS v0.2." />
+  <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
+  <meta name="twitter:card" content="summary" />
   <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -54,7 +59,7 @@
       <a href="#auth">Auth &amp; Signatures</a>
       <a href="#embed">1-Line Checkout Popup</a>
       <h3>Payments</h3>
-      <a href="#pay-codes">Blind Pay Codes &amp; Splits</a>
+      <a href="#pay-codes">Pay Codes &amp; Splits</a>
       <a href="#ingame">In-Game /pay RB Bridge</a>
       <a href="#refunds">Merchant Refunds</a>
       <a href="#payouts">Card Payouts (Withdrawals)</a>
@@ -102,7 +107,7 @@
   });
 &lt;/script&gt;</code></pre>
 
-      <h2 id="pay-codes">Blind Pay Codes &amp; Split-Settlement</h2>
+      <h2 id="pay-codes">Pay Codes &amp; Split-Settlement</h2>
       <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/pay-codes</span></div>
       <p>Generates a short code like <code>X-AEGAG</code> (<code>pay X-AEGAG</code>) that shows payers only your name and exact amount while keeping your receiving bank hidden. Optionally include <code>splits</code> (<code>percent_bps</code> summing to <code>10000</code>, or fixed <code>amount_cents</code>) to split incoming revenue automatically.</p>
 

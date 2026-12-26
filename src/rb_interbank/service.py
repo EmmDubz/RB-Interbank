@@ -434,9 +434,13 @@ def create_app(
     app.router.add_post("/v1/refunds", _create_refund)
     app.router.add_get("/v1/refunds", _list_refunds)
 
-    # Self-Serve Merchant Onboarding
+    # Self-Serve Merchant Onboarding, Bank Applications & Built-In Sandbox Cards
     app.router.add_post("/v1/merchants/signup", _merchant_signup)
     app.router.add_get("/v1/merchants", _list_merchants)
+    app.router.add_post("/v1/banks/apply", _apply_bank)
+    app.router.add_post("/v1/banks/{bank_code}/approve", _approve_bank)
+    app.router.add_post("/v1/banks/{bank_code}/reject", _reject_bank)
+    app.router.add_get("/v1/sandbox/cards", _sandbox_cards)
 
     # Hosted Checkout Pages (Merchant Intent + Blind Pay Code)
     app.router.add_get("/pay/code/{code}", _checkout_page)
@@ -1600,6 +1604,8 @@ async def _enroll_bank(request: web.Request) -> web.Response:
         bank, api_key = request.app[STORE_KEY].enroll_bank(
             bank_code=_bound_str(body.get("bank_code"), 8),
             bank_name=_bound_str(body.get("bank_name"), 80),
+            ingame_business_name=_bound_str(body.get("ingame_business_name"), 80),
+            applicant_discord_id=_bound_str(body.get("applicant_discord_id"), 32),
             bin_prefix=str(body.get("bin_prefix") or ""),
             webhook_url=safe_wh,
             hold_id=str(body.get("hold_id") or ""),
@@ -2811,6 +2817,101 @@ async def _merchant_signup(request: web.Request) -> web.Response:
 
 async def _list_merchants(request: web.Request) -> web.Response:
     return web.json_response({"merchants": request.app[STORE_KEY].list_merchants()})
+
+
+async def _notify_admin_bank_application(bank: dict[str, Any], base_url: str) -> None:
+    """Ping the RB Interbank admin via Discord webhook when a new bank applies for manual review."""
+    wh_url = os.getenv("RB_ADMIN_DISCORD_WEBHOOK_URL", "").strip()
+    if not wh_url:
+        return
+    ping_uid = os.getenv("RB_ADMIN_DISCORD_USER_ID", "").strip()
+    content = f"<@{ping_uid}> New RB Interbank institution application awaiting manual review:" if ping_uid else "New RB Interbank institution application awaiting manual review:"
+    payload = {
+        "content": content,
+        "embeds": [
+            {
+                "title": f"Bank Application: {bank['bank_name']} ({bank['bank_code']})",
+                "color": 0xF26419,
+                "fields": [
+                    {"name": "In-Game Business Name", "value": bank.get("ingame_business_name") or "N/A", "inline": True},
+                    {"name": "Requested BIN", "value": bank.get("bin_prefix") or "Auto", "inline": True},
+                    {"name": "Applicant Discord", "value": f"<@{bank['applicant_discord_id']}>" if bank.get("applicant_discord_id") else "Not signed in", "inline": True},
+                    {"name": "Review Console", "value": f"{base_url}/app#banks", "inline": False},
+                ],
+            }
+        ],
+    }
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as sess:
+            await sess.post(wh_url, json=payload)
+    except Exception:
+        pass
+
+
+async def _apply_bank(request: web.Request) -> web.Response:
+    """Self-serve bank/institution application — requires in-game business name & manual review before activation."""
+    if not _check_rate_limit(request, "bank_apply", 10):
+        return web.json_response({"error": "Too many applications; please wait"}, status=429)
+    body = await request.json()
+    ingame_biz = _bound_str(body.get("ingame_business_name"), 80)
+    if not ingame_biz:
+        return web.json_response(
+            {"error": "In-game business name (registered DC firm name) is required"}, status=400
+        )
+    try:
+        safe_wh = _validate_safe_https_url(str(body.get("webhook_url") or ""), field_name="webhook_url")
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    user = _verify_rbsoft_session(request)
+    applicant_id = str(user["id"]) if user else _bound_str(body.get("applicant_discord_id"), 32)
+    try:
+        bank, _ = request.app[STORE_KEY].enroll_bank(
+            bank_code=_bound_str(body.get("bank_code"), 8),
+            bank_name=_bound_str(body.get("bank_name"), 80),
+            ingame_business_name=ingame_biz,
+            applicant_discord_id=applicant_id,
+            bin_prefix=_bound_str(body.get("bin_prefix"), 4),
+            webhook_url=safe_wh,
+            allow_self_service_cards=bool(body.get("allow_self_service_cards", True)),
+            default_twofa_mode=str(body.get("default_twofa_mode") or "above_threshold"),
+            initial_status="PENDING_REVIEW",
+        )
+    except PermissionError as exc:
+        return web.json_response({"code": "bin_held", "error": str(exc)}, status=409)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    asyncio.create_task(_notify_admin_bank_application(bank, _public_base_url(request)))
+    return web.json_response(
+        {
+            "bank": bank,
+            "notice": "Application submitted for manual review. An administrator has been notified and your bank will activate once verified.",
+        }
+    )
+
+
+async def _approve_bank(request: web.Request) -> web.Response:
+    err = _require_admin(request)
+    if err:
+        return err
+    bank, api_key = request.app[STORE_KEY].approve_bank(request.match_info["bank_code"])
+    if not bank:
+        return web.json_response({"error": "Bank not found"}, status=404)
+    return web.json_response({"bank": bank, "api_key": api_key})
+
+
+async def _reject_bank(request: web.Request) -> web.Response:
+    err = _require_admin(request)
+    if err:
+        return err
+    bank = request.app[STORE_KEY].reject_bank(request.match_info["bank_code"])
+    if not bank:
+        return web.json_response({"error": "Bank not found"}, status=404)
+    return web.json_response({"bank": bank})
+
+
+async def _sandbox_cards(request: web.Request) -> web.Response:
+    cards = request.app[STORE_KEY].ensure_sandbox_test_cards()
+    return web.json_response({"cards": cards})
 
 
 async def _export_statement(request: web.Request) -> web.Response:

@@ -3,8 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Get Started · Self-Serve Onboarding · RB Interbank</title>
-  <meta name="description" content="Self-serve sign-up and step-by-step onboarding guides for DemocracyCraft merchants, member banks, institutions, and cardholders on RB Interbank." />
+  <title>Get Started · RB Interbank</title>
+  <meta name="description" content="Self-serve sign-up and onboarding guides for merchants, member banks, institutions, and cardholders on RB Interbank." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Get Started · RB Interbank" />
+  <meta property="og:description" content="Sign up as a merchant or apply as a member bank on RB Interbank." />
+  <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
+  <meta name="twitter:card" content="summary" />
   <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -59,7 +64,7 @@
         <div class="card">
           <h2>Merchant Integration Guide</h2>
           <ol style="padding-left:18px;line-height:1.75;color:var(--ink-muted);font-size:0.92rem;">
-            <li><strong style="color:var(--ink);">Create a Checkout Session:</strong> Call <code>POST /v1/payment-intents</code> (or create a Blind Pay Code <code>POST /v1/pay-codes</code> with optional split-settlement).</li>
+            <li><strong style="color:var(--ink);">Create a Checkout Session:</strong> Call <code>POST /v1/payment-intents</code> (or create a Pay Code <code>POST /v1/pay-codes</code> with optional split-settlement).</li>
             <li><strong style="color:var(--ink);">Drop in 1 Line of HTML:</strong> Paste <code>&lt;script src="https://interbank.rbsoft.dev/embed.js" data-intent="pi_..."&gt;&lt;/script&gt;</code> on your checkout page.</li>
             <li><strong style="color:var(--ink);">Receive Instant Feedback:</strong> Listen for the <code>rb-interbank:paid</code> browser event AND verify the signed <code>X-Signature</code> webhook on your backend.</li>
             <li><strong style="color:var(--ink);">Refunds &amp; Cash-Outs:</strong> Refund full or partial orders anytime via <code>POST /v1/refunds</code>, or push withdrawals directly to a user&rsquo;s Debit card via <code>POST /v1/cards/payout</code>.</li>
@@ -76,20 +81,21 @@
     <section id="track-bank" class="track-pane hidden">
       <div class="grid-2">
         <div class="card">
-          <h2>1. Self-Serve Bank / Institution Enrollment</h2>
-          <p class="sub">Claim a 4-digit BIN prefix (e.g. <code>4100</code>), configure self-service card rules, and receive your Bank API key (<code>rbbk_...</code>).</p>
+          <h2>1. Apply as a Member Bank / Institution</h2>
+          <p class="sub">Enter your registered in-game business name and preferred 4-digit BIN. Applications require manual review before activation.</p>
           <form onsubmit="signupBank(event)">
             <div class="row">
               <div class="field"><label for="bs-code">Bank Code (2-8 chars)</label><input id="bs-code" type="text" maxlength="8" placeholder="PRISM" required /></div>
               <div class="field" style="flex:2;"><label for="bs-name">Institution Name</label><input id="bs-name" type="text" maxlength="80" placeholder="Prism Bank of Redmont" required /></div>
             </div>
+            <div class="field"><label for="bs-ingame">In-Game Business Name (Registered DC Firm)</label><input id="bs-ingame" type="text" maxlength="80" placeholder="Exact in-game /firm name" required /></div>
             <div class="row">
               <div class="field"><label for="bs-bin">Preferred 4-Digit BIN (optional)</label><input id="bs-bin" type="text" maxlength="4" placeholder="Auto-assign if blank" /></div>
               <div class="field"><label for="bs-2fa">Default Card 2FA</label><select id="bs-2fa"><option value="above_threshold" selected>Above Threshold</option><option value="always">Always DM / TOTP</option><option value="off">Off</option></select></div>
             </div>
             <div class="field"><label for="bs-wh">Card 2FA / Payout Webhook URL (optional, <code>https://</code>)</label><input id="bs-wh" type="url" maxlength="512" placeholder="https://bank.example/rb/webhook" /></div>
             <label class="check-row"><input id="bs-ss" type="checkbox" checked /><span>Enable customer self-service virtual RB Cards</span></label>
-            <button class="btn" type="submit">Enroll Institution</button>
+            <button id="bs-submit" class="btn" type="submit">Submit Bank Application</button>
           </form>
           <div id="bs-res" class="result-box hidden" role="status" aria-live="polite"></div>
         </div>
@@ -175,25 +181,31 @@
     }
     async function signupBank(e) {
       e.preventDefault();
-      const res = await fetch('/v1/banks/enroll', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          bank_code: document.getElementById('bs-code').value.trim(),
-          bank_name: document.getElementById('bs-name').value.trim(),
-          bin_prefix: document.getElementById('bs-bin').value.trim(),
-          default_twofa_mode: document.getElementById('bs-2fa').value,
-          webhook_url: document.getElementById('bs-wh').value.trim(),
-          allow_self_service_cards: document.getElementById('bs-ss').checked
-        })
-      });
-      const d = await res.json();
-      const box = document.getElementById('bs-res');
-      box.classList.remove('hidden');
-      if (!res.ok) { box.textContent = d.error; return; }
-      box.innerHTML = `
-        <div><strong>${esc(d.bank.bank_name)}</strong> enrolled &middot; Assigned BIN: <code>${esc(d.bank.bin_prefix)}</code></div>
-        <div style="margin-top:6px;">Bank API Key (one-time): <code>${esc(d.api_key)}</code></div>
-        <div style="margin-top:8px;"><a href="/app#banks" style="color:var(--orange);font-weight:600;">Upload Card Design &amp; Issue Cards &rarr;</a></div>`;
+      const btn = document.getElementById('bs-submit');
+      btn.disabled = true; btn.textContent = 'Submitting...';
+      try {
+        const res = await fetch('/v1/banks/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            bank_code: document.getElementById('bs-code').value.trim(),
+            bank_name: document.getElementById('bs-name').value.trim(),
+            ingame_business_name: document.getElementById('bs-ingame').value.trim(),
+            bin_prefix: document.getElementById('bs-bin').value.trim(),
+            default_twofa_mode: document.getElementById('bs-2fa').value,
+            webhook_url: document.getElementById('bs-wh').value.trim(),
+            allow_self_service_cards: document.getElementById('bs-ss').checked
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('bs-res');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        box.innerHTML = `
+          <div><strong>${esc(d.bank.bank_name)}</strong> (${esc(d.bank.ingame_business_name)}) &middot; <span class="badge badge-amber">PENDING REVIEW</span></div>
+          <div style="margin-top:6px;">${esc(d.notice)}</div>`;
+      } finally {
+        btn.disabled = false; btn.textContent = 'Submit Bank Application';
+      }
     }
   </script>
 </body>

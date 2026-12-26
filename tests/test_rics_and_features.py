@@ -1554,6 +1554,47 @@ async def test_standalone_pages_nav_and_self_serve_merchant_signup(tmp_path):
         assert r_list.status == 200
         assert md["api_key"] not in await r_list.text()
 
+        # Built-in sandbox test cards (1 debit + 1 credit, idempotent)
+        r_sb1 = await client.get("/v1/sandbox/cards")
+        assert r_sb1.status == 200
+        sb_cards = (await r_sb1.json())["cards"]
+        assert len(sb_cards) == 2
+        assert {c["card_type"] for c in sb_cards} == {"debit", "credit"}
+
+        r_sb2 = await client.get("/v1/sandbox/cards")
+        assert [c["card_id"] for c in (await r_sb2.json())["cards"]] == [c["card_id"] for c in sb_cards]
+
+        # Bank application requires in-game business name and starts PENDING_REVIEW
+        r_no_biz = await client.post(
+            "/v1/banks/apply",
+            json={"bank_code": "PRSM", "bank_name": "Prism Bank"},
+        )
+        assert r_no_biz.status == 400
+
+        r_app = await client.post(
+            "/v1/banks/apply",
+            json={"bank_code": "PRSM", "bank_name": "Prism Bank", "ingame_business_name": "Prism Holdings"},
+        )
+        assert r_app.status == 200
+        applied = (await r_app.json())["bank"]
+        assert applied["status"] == "PENDING_REVIEW"
+        assert applied["ingame_business_name"] == "Prism Holdings"
+
+        # Pending bank cannot issue cards until manually approved
+        r_pend_card = await client.post(
+            "/v1/cards/issue",
+            json={"bank_code": "PRSM", "account_id": "PRSM-1", "cardholder_name": "Test"},
+        )
+        assert r_pend_card.status == 400
+
+        # Admin approves -> bank becomes ACTIVE and receives API key
+        r_ok = await client.post("/v1/banks/PRSM/approve")
+        assert r_ok.status == 200
+        ok_data = await r_ok.json()
+        assert ok_data["bank"]["status"] == "ACTIVE"
+        assert ok_data["api_key"].startswith("rbbk_")
+
+
 
 
 

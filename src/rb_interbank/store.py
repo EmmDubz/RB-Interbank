@@ -542,6 +542,8 @@ class InterbankStore:
             self._ensure_column(conn, "enrolled_banks", "default_twofa_mode", "TEXT NOT NULL DEFAULT 'above_threshold'")
             self._ensure_column(conn, "enrolled_banks", "bank_logo_url", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "enrolled_banks", "default_card_design_id", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "enrolled_banks", "ingame_business_name", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "enrolled_banks", "applicant_discord_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "cards", "owner_discord_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "cards", "twofa_mode", "TEXT NOT NULL DEFAULT 'above_threshold'")
             self._ensure_column(conn, "cards", "issued_via", "TEXT NOT NULL DEFAULT 'bank'")
@@ -1696,6 +1698,8 @@ class InterbankStore:
         return {
             "bank_code": row["bank_code"],
             "bank_name": row["bank_name"],
+            "ingame_business_name": row.get("ingame_business_name") or "",
+            "applicant_discord_id": row.get("applicant_discord_id") or "",
             "bin_prefix": row["bin_prefix"],
             "webhook_url": row["webhook_url"],
             "allow_self_service_cards": bool(row.get("allow_self_service_cards", 1)),
@@ -1714,6 +1718,8 @@ class InterbankStore:
         *,
         bank_code: str,
         bank_name: str,
+        ingame_business_name: str = "",
+        applicant_discord_id: str = "",
         bin_prefix: str = "",
         webhook_url: str = "",
         hold_id: str = "",
@@ -1722,6 +1728,7 @@ class InterbankStore:
         self_service_per_tx_limit_cents: int = 100_000,
         self_service_daily_limit_cents: int = 500_000,
         default_twofa_mode: str = "above_threshold",
+        initial_status: str = "ACTIVE",
     ) -> tuple[dict[str, Any], str]:
         code = bank_code.strip().upper()
         if not code or len(code) < 2 or len(code) > 8 or not code.isalnum():
@@ -1763,19 +1770,25 @@ class InterbankStore:
                         break
                 if not chosen_bin:
                     raise RuntimeError("No free unheld BIN prefixes available")
+            st = (initial_status or "ACTIVE").strip().upper()
+            if st not in {"ACTIVE", "PENDING_REVIEW"}:
+                st = "ACTIVE"
             conn.execute(
                 """
                 INSERT INTO enrolled_banks (
-                    bank_code, bank_name, bin_prefix, api_key_hash, webhook_url,
+                    bank_code, bank_name, ingame_business_name, applicant_discord_id,
+                    bin_prefix, api_key_hash, webhook_url,
                     allow_self_service_cards, max_self_service_cards,
                     self_service_per_tx_limit_cents, self_service_daily_limit_cents,
                     default_twofa_mode, status, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     code,
                     bank_name.strip() or code,
+                    ingame_business_name.strip(),
+                    applicant_discord_id.strip(),
                     chosen_bin,
                     api_key_hash,
                     webhook_url.strip(),
@@ -1784,10 +1797,114 @@ class InterbankStore:
                     max(100, int(self_service_per_tx_limit_cents)),
                     max(100, int(self_service_daily_limit_cents)),
                     twofa_def,
+                    st,
                     now,
                 ),
             )
         return self.get_bank(code) or {}, api_key
+
+    def approve_bank(self, bank_code: str) -> tuple[dict[str, Any] | None, str]:
+        code = bank_code.strip().upper()
+        cur = self.get_bank(code)
+        if not cur:
+            return None, ""
+        api_key = f"rbbk_{secrets.token_urlsafe(24)}"
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE enrolled_banks SET status = 'ACTIVE', api_key_hash = ? WHERE bank_code = ?",
+                (_sha256_hex(api_key), code),
+            )
+        return self.get_bank(code), api_key
+
+    def reject_bank(self, bank_code: str) -> dict[str, Any] | None:
+        code = bank_code.strip().upper()
+        cur = self.get_bank(code)
+        if not cur:
+            return None
+        with self._connect() as conn:
+            conn.execute("UPDATE enrolled_banks SET status = 'REJECTED' WHERE bank_code = ?", (code,))
+        return self.get_bank(code)
+
+    def ensure_sandbox_test_cards(self) -> list[dict[str, Any]]:
+        """
+        Idempotently ensure the built-in Sandbox Bank (SBOX) and two permanent test cards
+        (1 Debit + 1 Credit) exist so /sandbox works immediately with zero setup clicks.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'sandbox_demo_cards'").fetchone()
+            if row:
+                try:
+                    cached = json.loads(str(row["value"]))
+                    if isinstance(cached, list) and len(cached) == 2:
+                        # Verify both cards still exist and are ACTIVE
+                        ids = [c["card_id"] for c in cached]
+                        found = conn.execute(
+                            "SELECT card_id, status FROM cards WHERE card_id IN (?, ?)",
+                            (ids[0], ids[1]),
+                        ).fetchall()
+                        if len(found) == 2 and all(r["status"] == "ACTIVE" for r in found):
+                            return cached
+                except Exception:
+                    pass
+
+        if not self.get_bank("SBOX"):
+            self.enroll_bank(
+                bank_code="SBOX",
+                bank_name="Sandbox Reserve Bank",
+                ingame_business_name="RB Sandbox Bank",
+                bin_prefix="4990",
+                allow_self_service_cards=True,
+                default_twofa_mode="above_threshold",
+                initial_status="ACTIVE",
+            )
+        deb_card, deb_creds = self.issue_card(
+            bank_code="SBOX",
+            account_id="SBOX-DEBIT",
+            cardholder_name="Sandbox Shopper",
+            card_type="debit",
+            per_tx_limit_cents=500_000,
+            daily_limit_cents=5_000_000,
+            require_3ds_above_cents=50_000,
+            twofa_mode="above_threshold",
+        )
+        cr_card, cr_creds = self.issue_card(
+            bank_code="SBOX",
+            account_id="SBOX-CREDIT",
+            cardholder_name="Sandbox Shopper",
+            card_type="credit",
+            credit_limit_cents=500_000,
+            apr_bps=1800,
+            per_tx_limit_cents=500_000,
+            daily_limit_cents=5_000_000,
+            require_3ds_above_cents=50_000,
+            twofa_mode="above_threshold",
+        )
+        bundle = [
+            {
+                "label": "Test Debit Card",
+                "card_type": "debit",
+                "bank_name": "Sandbox Reserve Bank",
+                "card_id": deb_card["card_id"],
+                "card_number": deb_creds["card_number"],
+                "expiry": deb_creds["expiry"],
+                "cvv": deb_creds["cvv"],
+            },
+            {
+                "label": "Test Credit Card",
+                "card_type": "credit",
+                "bank_name": "Sandbox Reserve Bank",
+                "card_id": cr_card["card_id"],
+                "card_number": cr_creds["card_number"],
+                "expiry": cr_creds["expiry"],
+                "cvv": cr_creds["cvv"],
+            },
+        ]
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('sandbox_demo_cards', ?)",
+                (json.dumps(bundle),),
+            )
+        return bundle
 
     def update_bank_policy(
         self,

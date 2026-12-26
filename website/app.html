@@ -84,7 +84,7 @@
       <!-- Personal: Pay a Code -->
       <section id="sub-p-pay" class="sub-pane">
         <div class="card" style="max-width:660px;">
-          <h2>Pay via Blind Code</h2>
+          <h2>Pay via Pay Code</h2>
           <p class="sub">Enter a code like <code>pay X-AEGAG</code> or <code>X-AEGAG</code>. RB Interbank shows only the recipient and amount &mdash; their bank and account stay private.</p>
           <form onsubmit="previewPayCode(event)" class="row" style="align-items:flex-end;">
             <div class="field" style="flex:2;">
@@ -311,7 +311,7 @@
     <!-- ========================================================== -->
     <div id="mode-business" class="mode-pane hidden">
       <div class="tabs">
-        <button class="tab-btn active" data-sub="b-codes" onclick="selectSub('business','b-codes')">Blind Pay Codes</button>
+        <button class="tab-btn active" data-sub="b-codes" onclick="selectSub('business','b-codes')">Pay Codes</button>
         <button class="tab-btn" data-sub="b-checkout" onclick="selectSub('business','b-checkout')">Hosted Checkout &amp; Embed</button>
         <button class="tab-btn" data-sub="b-mandates" onclick="selectSub('business','b-mandates')">Mandates &amp; Subscriptions</button>
         <button class="tab-btn" data-sub="b-auto" onclick="selectSub('business','b-auto')">Standing Orders &amp; Payroll</button>
@@ -321,7 +321,7 @@
       <section id="sub-b-codes" class="sub-pane">
         <div class="grid-2">
           <div class="card">
-            <h2>Create a Blind Pay Code</h2>
+            <h2>Create a Pay Code</h2>
             <p class="sub">Generate a short <code>pay X-XXXXX</code> code for invoices or till counters without revealing your receiving bank.</p>
             <form onsubmit="createPayCode(event)">
               <div class="row">
@@ -548,6 +548,7 @@
                 <div class="field"><label for="b-code">Bank Code</label><input id="b-code" type="text" maxlength="8" placeholder="DRB" required /></div>
                 <div class="field" style="flex:2;"><label for="b-name">Institution Name</label><input id="b-name" type="text" maxlength="80" placeholder="De Ruyter Bank" required /></div>
               </div>
+              <div class="field"><label for="b-ingame">In-Game Business Name (Registered DC Firm)</label><input id="b-ingame" type="text" maxlength="80" placeholder="Exact in-game /firm name" required /></div>
               <div class="row">
                 <div class="field"><label for="b-bin">4-Digit BIN (optional)</label><input id="b-bin" type="text" maxlength="4" placeholder="4100" /></div>
                 <div class="field"><label for="b-2fa">Default 2FA Mode</label><select id="b-2fa"><option value="always">Always DM 2FA</option><option value="above_threshold" selected>DM Above Threshold</option><option value="off">Off</option></select></div>
@@ -1159,6 +1160,7 @@
           body: JSON.stringify({
             bank_code: document.getElementById('b-code').value.trim(),
             bank_name: document.getElementById('b-name').value.trim(),
+            ingame_business_name: document.getElementById('b-ingame').value.trim(),
             bin_prefix: document.getElementById('b-bin').value.trim(),
             hold_id: document.getElementById('b-hold').value.trim(),
             webhook_url: document.getElementById('b-wh').value.trim(),
@@ -1195,10 +1197,20 @@
       if (desSel) desSel.innerHTML = bankOpts;
       const ss = banks.filter(b => b.allow_self_service_cards);
       ssSel.innerHTML = ss.length ? ss.map(b => `<option value="${esc(b.bank_code)}">${esc(b.bank_code)} — ${esc(b.bank_name)}</option>`).join('') : '<option value="">No self-service banks</option>';
-      list.innerHTML = banks.map(b => `<div style="padding:8px 0;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.86rem;">
-        <div><strong>${esc(b.bank_code)}</strong> &middot; BIN <code>${esc(b.bin_prefix)}</code> <span class="badge ${b.allow_self_service_cards ? 'badge-rb' : 'badge-amber'}">${b.allow_self_service_cards ? 'Self-Service ON' : 'Bank-Only'}</span></div>
-        <button class="btn-ghost btn-sm" type="button" onclick="toggleBankSS('${esc(b.bank_code)}',${b.allow_self_service_cards})">${b.allow_self_service_cards ? 'Disable' : 'Enable'} Self-Service</button>
+      list.innerHTML = banks.map(b => `<div style="padding:8px 0;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.86rem;flex-wrap:wrap;">
+        <div><strong>${esc(b.bank_code)}</strong>${b.ingame_business_name ? ` (${esc(b.ingame_business_name)})` : ''} &middot; BIN <code>${esc(b.bin_prefix)}</code> <span class="badge ${b.status === 'ACTIVE' ? 'badge-rb' : (b.status === 'PENDING_REVIEW' ? 'badge-amber' : 'badge-red')}">${esc(b.status)}</span></div>
+        <div class="row" style="gap:6px;">
+          ${b.status === 'PENDING_REVIEW' ? `<button class="btn btn-sm" type="button" onclick="reviewBank('${esc(b.bank_code)}','approve')">Approve</button><button class="btn-danger" type="button" onclick="reviewBank('${esc(b.bank_code)}','reject')">Reject</button>` : `<button class="btn-ghost btn-sm" type="button" onclick="toggleBankSS('${esc(b.bank_code)}',${b.allow_self_service_cards})">${b.allow_self_service_cards ? 'Disable' : 'Enable'} Self-Service</button>`}
+        </div>
       </div>`).join('');
+    }
+    async function reviewBank(code, action) {
+      const res = await fetch('/v1/banks/' + encodeURIComponent(code) + '/' + action, { method: 'POST' });
+      const d = await res.json();
+      if (res.ok && action === 'approve' && d.api_key) showToast(`Approved <strong>${esc(code)}</strong> &middot; Bank API Key: <code>${esc(d.api_key)}</code>`);
+      else if (res.ok) showToast(`Bank <strong>${esc(code)}</strong> marked ${esc(d.bank.status)}.`);
+      else showToast(esc(d.error || 'Action failed'));
+      loadBanks();
     }
     async function toggleBankSS(code, cur) { await fetch('/v1/banks/' + encodeURIComponent(code), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ allow_self_service_cards: !cur }) }); loadBanks(); }
 
