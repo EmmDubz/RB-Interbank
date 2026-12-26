@@ -450,7 +450,9 @@ def create_app(
         app.router.add_get("/", _index)
         app.router.add_get("/app", _console_page)
         app.router.add_get("/docs", _docs_page)
+        app.router.add_get("/portal", _get_started_page)
         app.router.add_get("/get-started", _get_started_page)
+        app.router.add_get("/demo", _sandbox_page)
         app.router.add_get("/sandbox", _sandbox_page)
         app.router.add_get("/privacy", _privacy_page)
         app.router.add_get("/styles.css", _styles)
@@ -599,7 +601,7 @@ async def _robots_txt(request: web.Request) -> web.Response:
 
 async def _sitemap_xml(request: web.Request) -> web.Response:
     base = _public_base_url(request)
-    urls = [f"{base}/", f"{base}/app", f"{base}/docs", f"{base}/get-started", f"{base}/sandbox", f"{base}/privacy"]
+    urls = [f"{base}/", f"{base}/app", f"{base}/portal", f"{base}/demo", f"{base}/docs", f"{base}/privacy"]
     items = "".join(f"<url><loc>{html.escape(u)}</loc></url>" for u in urls)
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
     return web.Response(text=body, content_type="application/xml")
