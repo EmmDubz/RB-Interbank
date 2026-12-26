@@ -414,6 +414,35 @@ paths:
       responses:
         "200": { description: Single-use card_token or 2FA challenge_required }
         "403": { description: Cross-origin blocked, invalid CVV, or limit exceeded }
+  /v1/cards/payout:
+    post:
+      summary: Withdraw / push funds from a service into a Debit RB Card (credit cards rejected by default unless allow_credit_paydown=true)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string }
+      responses:
+        "200": { description: Settled card payout receipt }
+        "403": { description: Credit card payout disabled or exceeds owed balance }
+  /v1/cards/payouts:
+    get:
+      summary: List card payout / withdrawal receipts
+      responses:
+        "200": { description: Card payout list }
+  /v1/refunds:
+    get:
+      summary: List merchant refunds
+      responses:
+        "200": { description: Refund list }
+    post:
+      summary: Issue a full or partial merchant refund for a PAID Payment Intent or Pay Code back to the customer's card or account
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string }
+      responses:
+        "200": { description: Settled refund receipt }
+        "403": { description: Already refunded or refund exceeds remaining balance }
   /rb/v1/lookup:
     post:
       summary: Bank node hook — search local payees

@@ -386,6 +386,23 @@
             <div id="c-list-wrap"><p class="sub">Loading...</p></div>
           </div>
         </div>
+
+        <div class="card" style="margin-top:16px;">
+          <h2>Withdraw to RB Card (Service Payout)</h2>
+          <p class="sub">Push cash-outs directly into a user&rsquo;s 12-digit <strong>Debit</strong> RB Card (credits their underlying bank account). Credit cards are blocked by default unless <em>Allow credit balance paydown</em> is enabled.</p>
+          <form onsubmit="sendCardPayout(event)">
+            <div class="row">
+              <div class="field" style="flex:2;"><label for="po-pan">12-Digit RB Card Number (or Card ID)</label><input id="po-pan" type="text" maxlength="48" placeholder="4100 1234 5678 or card_..." required /></div>
+              <div class="field"><label for="po-amt">Amount (RMD)</label><input id="po-amt" type="number" step="0.01" min="0.01" placeholder="250.00" required /></div>
+              <div class="field"><label for="po-src">Service / Source Name</label><input id="po-src" type="text" maxlength="80" placeholder="Redmont Exchange Cashout" /></div>
+            </div>
+            <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;">
+              <label class="check-row" style="margin:0;"><input id="po-cc" type="checkbox" /><span>Allow paying down owed credit card balance (capped at owed balance)</span></label>
+              <button class="btn" type="submit">Send Payout to Card</button>
+            </div>
+          </form>
+          <div id="po-res" class="result-box hidden" role="status" aria-live="polite"></div>
+        </div>
       </section>
 
       <!-- Business: Mandates & Subscriptions -->
@@ -903,11 +920,48 @@
       wrap.innerHTML = intents.slice(0, 10).map(i => `<div style="padding:10px 0;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:10px;">
         <div><strong>${esc(i.merchant_name)}</strong> &middot; ${fmtRmd(i.amount_cents)}<div style="font-size:0.78rem;color:var(--ink-muted);"><code>${esc(i.intent_id)}</code></div></div>
         <div class="row" style="gap:6px;">
-          <span class="badge ${i.status === 'PAID' ? 'badge-rb' : 'badge-amber'}">${esc(i.status)}</span>
+          <span class="badge ${i.status === 'PAID' ? 'badge-rb' : (i.status === 'REFUNDED' ? 'badge-red' : 'badge-amber')}">${esc(i.status)}</span>
           ${i.status === 'OPEN' ? `<button class="btn btn-sm" type="button" onclick="launchPopupCheckout({intentId:'${esc(i.intent_id)}'})">Popup</button>` : ''}
+          ${(i.status === 'PAID' || i.status === 'PARTIALLY_REFUNDED') ? `<button class="btn-ghost btn-sm" type="button" onclick="refundIntentPrompt('${esc(i.intent_id)}',${i.amount_cents - (i.refunded_cents || 0)})">Refund</button>` : ''}
           <a class="btn-ghost btn-sm" href="/pay/${esc(i.intent_id)}">Open</a>
         </div>
       </div>`).join('');
+    }
+
+    async function refundIntentPrompt(intentId, remCents) {
+      const s = prompt(`Refund amount in RMD (remaining refundable: ${(remCents / 100).toFixed(2)}):`, (remCents / 100).toFixed(2));
+      if (!s) return;
+      const cents = Math.round(parseFloat(s) * 100);
+      if (!cents || cents <= 0) return;
+      const reason = prompt('Refund reason (optional):', 'Customer requested refund') || '';
+      const res = await fetch('/v1/refunds', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ intent_id: intentId, amount_cents: cents, reason })
+      });
+      const d = await res.json();
+      showToast(res.ok ? `Refunded ${fmtRmd(cents)} to <code>${esc(d.refund.destination_address)}</code> (Ref <code>${esc(d.refund.tx_ref)}</code>)` : esc(d.error || 'Refund failed'));
+      loadIntents();
+    }
+
+    async function sendCardPayout(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const raw = document.getElementById('po-pan').value.trim();
+        const payload = {
+          amount_cents: Math.round(parseFloat(document.getElementById('po-amt').value) * 100),
+          source_name: document.getElementById('po-src').value.trim() || 'Service Payout',
+          allow_credit_paydown: document.getElementById('po-cc').checked
+        };
+        if (raw.startsWith('card_')) payload.card_id = raw;
+        else payload.card_number = raw;
+        const res = await fetch('/v1/cards/payout', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+        const d = await res.json();
+        const box = document.getElementById('po-res');
+        box.classList.remove('hidden');
+        box.innerHTML = res.ok
+          ? `Payout settled (${esc(d.payout.payout_mode)}) &middot; ${fmtRmd(d.payout.amount_cents)} &rarr; <code>${esc(d.payout.bank_code)}:${esc(d.payout.account_id)}</code> (Ref <code>${esc(d.payout.tx_ref)}</code>)`
+          : esc(d.error || 'Payout failed');
+      });
     }
 
     // ---------------- Standing Orders & Payroll ----------------

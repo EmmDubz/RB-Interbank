@@ -415,6 +415,39 @@ class InterbankStore:
                     checkout_security_mode TEXT NOT NULL DEFAULT 'cvv',
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS card_payouts (
+                    payout_id TEXT PRIMARY KEY,
+                    card_id TEXT NOT NULL,
+                    bank_code TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    card_last4 TEXT NOT NULL,
+                    card_type TEXT NOT NULL DEFAULT 'debit',
+                    source_name TEXT NOT NULL DEFAULT '',
+                    amount_cents INTEGER NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'RMD',
+                    memo TEXT NOT NULL DEFAULT '',
+                    payout_mode TEXT NOT NULL DEFAULT 'debit_credit',
+                    status TEXT NOT NULL DEFAULT 'SETTLED',
+                    tx_ref TEXT NOT NULL DEFAULT '',
+                    idempotency_key TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS refunds (
+                    refund_id TEXT PRIMARY KEY,
+                    target_type TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    merchant_name TEXT NOT NULL DEFAULT '',
+                    amount_cents INTEGER NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'RMD',
+                    reason TEXT NOT NULL DEFAULT '',
+                    destination_type TEXT NOT NULL DEFAULT 'account',
+                    destination_card_id TEXT NOT NULL DEFAULT '',
+                    destination_address TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'SETTLED',
+                    tx_ref TEXT NOT NULL DEFAULT '',
+                    idempotency_key TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS mandates (
                     mandate_id TEXT PRIMARY KEY,
                     merchant_name TEXT NOT NULL,
@@ -507,6 +540,10 @@ class InterbankStore:
             self._ensure_column(conn, "cards", "billing_cycle_day", "INTEGER NOT NULL DEFAULT 1")
             self._ensure_column(conn, "cards", "card_design_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "cards", "quick_pay_mode", "TEXT NOT NULL DEFAULT 'default'")
+            self._ensure_column(conn, "payment_intents", "card_id", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "payment_intents", "refunded_cents", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "pay_codes", "last_card_id", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "pay_codes", "refunded_cents", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(conn, "card_challenges", "bank_code", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "card_challenges", "owner_discord_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "card_challenges", "card_last4", "TEXT NOT NULL DEFAULT ''")
@@ -989,13 +1026,14 @@ class InterbankStore:
         tx_ref: str,
         payment_method: str = "account",
         card_last4: str = "",
+        card_id: str = "",
     ) -> dict[str, Any] | None:
         now = _now_iso()
         with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE payment_intents
-                SET status = 'PAID', payer_address = ?, tx_ref = ?, payment_method = ?, card_last4 = ?, paid_at = ?
+                SET status = 'PAID', payer_address = ?, tx_ref = ?, payment_method = ?, card_last4 = ?, card_id = ?, paid_at = ?
                 WHERE intent_id = ? AND status = 'OPEN'
                 """,
                 (
@@ -1003,6 +1041,7 @@ class InterbankStore:
                     tx_ref.strip(),
                     payment_method.strip(),
                     card_last4.strip(),
+                    card_id.strip(),
                     now,
                     intent_id.strip(),
                 ),
@@ -1130,7 +1169,9 @@ class InterbankStore:
             out.append(self.public_pay_code_view(rec))
         return out
 
-    def confirm_pay_code(self, raw_code: str, *, payer_label: str, tx_ref: str) -> dict[str, Any] | None:
+    def confirm_pay_code(
+        self, raw_code: str, *, payer_label: str, tx_ref: str, card_id: str = ""
+    ) -> dict[str, Any] | None:
         rec = self.get_pay_code(raw_code)
         if not rec:
             return None
@@ -1142,10 +1183,10 @@ class InterbankStore:
             conn.execute(
                 """
                 UPDATE pay_codes
-                SET status = ?, uses_count = uses_count + 1, last_paid_at = ?, last_tx_ref = ?, last_payer = ?
+                SET status = ?, uses_count = uses_count + 1, last_paid_at = ?, last_tx_ref = ?, last_payer = ?, last_card_id = ?
                 WHERE code = ? AND status = 'OPEN'
                 """,
-                (new_status, now, tx_ref.strip(), payer_label.strip(), rec["code"]),
+                (new_status, now, tx_ref.strip(), payer_label.strip(), card_id.strip(), rec["code"]),
             )
         return self.get_pay_code(rec["code"])
 
@@ -3771,5 +3812,322 @@ class InterbankStore:
                             "memo": r["title"],
                         }
                     )
+            if cat in {"all", "payouts"}:
+                for r in conn.execute(
+                    "SELECT * FROM card_payouts ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["created_at"],
+                            "category": "card_payout",
+                            "reference": r["tx_ref"] or r["payout_id"],
+                            "counterparty": f"{r['source_name'] or 'Payout'} -> {r['bank_code']} •••• {r['card_last4']}",
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": r["currency"],
+                            "status": r["status"],
+                            "memo": r["memo"],
+                        }
+                    )
+            if cat in {"all", "refunds"}:
+                for r in conn.execute(
+                    "SELECT * FROM refunds ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["created_at"],
+                            "category": "refund",
+                            "reference": r["tx_ref"] or r["refund_id"],
+                            "counterparty": f"{r['merchant_name']} -> {r['destination_address']}",
+                            "amount_rmd": f"-{int(r['amount_cents']) / 100:.2f}",
+                            "currency": r["currency"],
+                            "status": r["status"],
+                            "memo": r["reason"],
+                        }
+                    )
         rows.sort(key=lambda x: x["timestamp"], reverse=True)
         return rows[:limit]
+
+    # ------------------------------------------------------------------
+    # Card Payouts (Withdraw to Debit Card / Optional Credit Paydown)
+    # ------------------------------------------------------------------
+
+    def payout_to_card(
+        self,
+        *,
+        card_id: str = "",
+        card_number: str = "",
+        amount_cents: int,
+        source_name: str = "Service Payout",
+        memo: str = "",
+        currency: str = "RMD",
+        allow_credit_paydown: bool = False,
+        idempotency_key: str = "",
+    ) -> tuple[dict[str, Any], bool]:
+        """
+        Push funds (e.g., cash-out / withdrawal from a service) into an RB Card.
+        - Debit cards: credits the card's linked bank account directly.
+        - Credit cards: rejected by default (no cash-out to credit); if `allow_credit_paydown=True`,
+          pays down `balance_used_cents` up to the owed balance (never creates a negative balance).
+        """
+        amt = int(amount_cents or 0)
+        if amt <= 0:
+            raise ValueError("amount_cents must be positive")
+        idem = (idempotency_key or "").strip()
+        now = _now_iso()
+
+        with self._connect() as conn:
+            if idem:
+                existing = conn.execute(
+                    "SELECT * FROM card_payouts WHERE idempotency_key = ?", (idem,)
+                ).fetchone()
+                if existing:
+                    return dict(existing), True
+
+            card_row = None
+            if card_id.strip():
+                card_row = conn.execute(
+                    "SELECT * FROM cards WHERE card_id = ?", (card_id.strip(),)
+                ).fetchone()
+            elif card_number.strip():
+                pan = normalize_card_number(card_number)
+                if not is_valid_rb_card_number(pan):
+                    raise ValueError("Invalid 12-digit RB Card number")
+                card_row = conn.execute(
+                    "SELECT * FROM cards WHERE pan_hmac = ?", (self._pan_hmac(pan),)
+                ).fetchone()
+            else:
+                raise ValueError("card_id or card_number is required")
+
+            if not card_row:
+                raise ValueError("Card not found")
+            card = dict(card_row)
+            if card["status"] == "REVOKED":
+                raise PermissionError("Cannot withdraw into a revoked card")
+
+            ctype = (card.get("card_type") or "debit").lower()
+            payout_mode = "debit_credit"
+            if ctype == "credit":
+                if not allow_credit_paydown:
+                    raise PermissionError(
+                        "Withdrawals into credit cards are disabled by default (use a debit card, or pass allow_credit_paydown=true to pay down owed balance)"
+                    )
+                owed = int(card.get("balance_used_cents") or 0)
+                if owed <= 0:
+                    raise PermissionError("Credit card has R$ 0.00 balance owed; cannot overpay via payout")
+                if amt > owed:
+                    raise PermissionError(
+                        f"Payout ({amt} cents) exceeds credit card balance owed ({owed} cents)"
+                    )
+                new_bal = owed - amt
+                conn.execute(
+                    "UPDATE cards SET balance_used_cents = ?, updated_at = ? WHERE card_id = ?",
+                    (new_bal, now, card["card_id"]),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO card_repayments (
+                        repayment_id, card_id, amount_cents, balance_after_cents, source_account, tx_ref, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"rep_{secrets.token_hex(8)}",
+                        card["card_id"],
+                        amt,
+                        new_bal,
+                        source_name.strip() or "Service Payout",
+                        f"rbpout_{secrets.token_hex(6)}",
+                        now,
+                    ),
+                )
+                payout_mode = "credit_paydown"
+
+            payout_id = f"pout_{secrets.token_hex(8)}"
+            tx_ref = f"rbpout_{secrets.token_hex(6)}"
+            conn.execute(
+                """
+                INSERT INTO card_payouts (
+                    payout_id, card_id, bank_code, account_id, card_last4, card_type,
+                    source_name, amount_cents, currency, memo, payout_mode, status, tx_ref, idempotency_key, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SETTLED', ?, ?, ?)
+                """,
+                (
+                    payout_id,
+                    card["card_id"],
+                    card["bank_code"],
+                    card["account_id"],
+                    card["last4"],
+                    ctype,
+                    source_name.strip() or "Service Payout",
+                    amt,
+                    currency.strip().upper() or "RMD",
+                    sanitize_memo(memo),
+                    payout_mode,
+                    tx_ref,
+                    idem,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM card_payouts WHERE payout_id = ?", (payout_id,)).fetchone()
+        return dict(row), False
+
+    def list_card_payouts(self, card_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if card_id:
+                rows = conn.execute(
+                    "SELECT * FROM card_payouts WHERE card_id = ? ORDER BY created_at DESC LIMIT ?",
+                    (card_id.strip(), limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM card_payouts ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Merchant Refunds (Full & Partial — Back to Card or Account)
+    # ------------------------------------------------------------------
+
+    def create_refund(
+        self,
+        *,
+        intent_id: str = "",
+        pay_code: str = "",
+        amount_cents: int | None = None,
+        reason: str = "",
+        idempotency_key: str = "",
+    ) -> tuple[dict[str, Any], bool]:
+        """
+        Issue a full or partial merchant refund for a PAID Payment Intent or Pay Code.
+        Automatically routes back to the original RB Card (crediting debit account or paying
+        down credit card balance) or original payer account/handle.
+        """
+        idem = (idempotency_key or "").strip()
+        now = _now_iso()
+
+        with self._connect() as conn:
+            if idem:
+                existing = conn.execute(
+                    "SELECT * FROM refunds WHERE idempotency_key = ?", (idem,)
+                ).fetchone()
+                if existing:
+                    return dict(existing), True
+
+            if intent_id.strip():
+                target_type = "intent"
+                row = conn.execute(
+                    "SELECT * FROM payment_intents WHERE intent_id = ?", (intent_id.strip(),)
+                ).fetchone()
+                if not row:
+                    raise ValueError("Payment intent not found")
+                rec = dict(row)
+                if rec["status"] not in {"PAID", "PARTIALLY_REFUNDED"}:
+                    raise PermissionError(f"Cannot refund payment intent in status {rec['status']}")
+                target_id = rec["intent_id"]
+                merchant_name = rec["merchant_name"]
+                total_cents = int(rec["amount_cents"])
+                already_refunded = int(rec.get("refunded_cents") or 0)
+                currency = rec["currency"]
+                card_id = (rec.get("card_id") or "").strip()
+                payer_addr = (rec.get("payer_address") or "").strip()
+            elif pay_code.strip():
+                target_type = "pay_code"
+                norm = normalize_pay_code(pay_code)
+                row = conn.execute(
+                    "SELECT * FROM pay_codes WHERE code = ?", (norm or pay_code.strip().upper(),)
+                ).fetchone()
+                if not row:
+                    raise ValueError("Pay code not found")
+                rec = dict(row)
+                if int(rec.get("uses_count") or 0) <= 0 and rec["status"] not in {"PAID", "PARTIALLY_REFUNDED"}:
+                    raise PermissionError("Cannot refund an unpaid pay code")
+                target_id = rec["code"]
+                merchant_name = rec["payee_name"]
+                total_cents = int(rec["amount_cents"])
+                already_refunded = int(rec.get("refunded_cents") or 0)
+                currency = rec["currency"]
+                card_id = (rec.get("last_card_id") or "").strip()
+                payer_addr = (rec.get("last_payer") or "").strip()
+            else:
+                raise ValueError("intent_id or pay_code is required")
+
+            remaining = total_cents - already_refunded
+            if remaining <= 0:
+                raise PermissionError("Payment has already been fully refunded")
+
+            refund_amt = remaining if amount_cents is None else int(amount_cents)
+            if refund_amt <= 0:
+                raise ValueError("amount_cents must be positive")
+            if refund_amt > remaining:
+                raise PermissionError(
+                    f"Refund amount ({refund_amt} cents) exceeds remaining refundable amount ({remaining} cents)"
+                )
+
+            dest_type = "account"
+            dest_card_id = ""
+            dest_address = payer_addr or "original_payer"
+
+            if card_id:
+                crow = conn.execute("SELECT * FROM cards WHERE card_id = ?", (card_id,)).fetchone()
+                if crow:
+                    card = dict(crow)
+                    dest_card_id = card["card_id"]
+                    if (card.get("card_type") or "debit").lower() == "credit":
+                        dest_type = "credit_card_paydown"
+                        dest_address = f"{card['bank_code']} Credit •••• {card['last4']}"
+                        new_bal = max(0, int(card.get("balance_used_cents") or 0) - refund_amt)
+                        conn.execute(
+                            "UPDATE cards SET balance_used_cents = ?, updated_at = ? WHERE card_id = ?",
+                            (new_bal, now, card["card_id"]),
+                        )
+                    else:
+                        dest_type = "debit_card"
+                        dest_address = f"{card['bank_code']}:{card['account_id']}"
+
+            new_refunded = already_refunded + refund_amt
+            new_status = "REFUNDED" if new_refunded >= total_cents else "PARTIALLY_REFUNDED"
+            if target_type == "intent":
+                conn.execute(
+                    "UPDATE payment_intents SET refunded_cents = ?, status = ? WHERE intent_id = ?",
+                    (new_refunded, new_status, target_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE pay_codes SET refunded_cents = ?, status = CASE WHEN reusable = 1 THEN status ELSE ? END WHERE code = ?",
+                    (new_refunded, new_status, target_id),
+                )
+
+            refund_id = f"ref_{secrets.token_hex(8)}"
+            tx_ref = f"rbref_{secrets.token_hex(6)}"
+            conn.execute(
+                """
+                INSERT INTO refunds (
+                    refund_id, target_type, target_id, merchant_name, amount_cents, currency,
+                    reason, destination_type, destination_card_id, destination_address,
+                    status, tx_ref, idempotency_key, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SETTLED', ?, ?, ?)
+                """,
+                (
+                    refund_id,
+                    target_type,
+                    target_id,
+                    merchant_name,
+                    refund_amt,
+                    currency,
+                    sanitize_memo(reason),
+                    dest_type,
+                    dest_card_id,
+                    dest_address,
+                    tx_ref,
+                    idem,
+                    now,
+                ),
+            )
+            out = conn.execute("SELECT * FROM refunds WHERE refund_id = ?", (refund_id,)).fetchone()
+        return dict(out), False
+
+    def list_refunds(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM refunds ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]

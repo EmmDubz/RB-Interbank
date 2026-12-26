@@ -1380,4 +1380,148 @@ async def test_mandates_escrow_splits_ingame_rb_and_exports(tmp_path):
         assert "RBInterbank" in await r_emb.text()
 
 
+async def test_card_payouts_and_merchant_refunds(tmp_path):
+    app = create_app(db_path=tmp_path / "payouts_refunds.db", enable_scheduler=False)
+    async with TestClient(TestServer(app)) as client:
+        # 1. Enroll bank, issue 1 Debit card + 1 Credit card
+        r_b = await client.post(
+            "/v1/banks/enroll",
+            json={"bank_code": "DRB", "bank_name": "De Ruyter Bank", "bin_prefix": "4600"},
+        )
+        bank_key = (await r_b.json())["api_key"]
+
+        r_deb = await client.post(
+            "/v1/cards/issue",
+            headers={"X-RB-Bank-Key": bank_key},
+            json={
+                "bank_code": "DRB",
+                "account_id": "DRB-ALICE",
+                "cardholder_name": "Alice",
+                "card_type": "debit",
+                "twofa_mode": "off",
+            },
+        )
+        deb_data = await r_deb.json()
+        deb_pan = deb_data["one_time_credentials"]["raw_number"]
+        deb_exp = deb_data["one_time_credentials"]["expiry"]
+        deb_cvv = deb_data["one_time_credentials"]["cvv"]
+
+        r_cc = await client.post(
+            "/v1/cards/issue",
+            headers={"X-RB-Bank-Key": bank_key},
+            json={
+                "bank_code": "DRB",
+                "account_id": "DRB-CREDIT",
+                "cardholder_name": "Alice",
+                "card_type": "credit",
+                "credit_limit_cents": 50_000,
+                "twofa_mode": "off",
+            },
+        )
+        cc_data = await r_cc.json()
+        cc_id = cc_data["card"]["card_id"]
+        cc_pan = cc_data["one_time_credentials"]["raw_number"]
+        cc_exp = cc_data["one_time_credentials"]["expiry"]
+        cc_cvv = cc_data["one_time_credentials"]["cvv"]
+
+        # 2. Withdraw (payout) into Debit card by 12-digit PAN -> SETTLED + idempotent!
+        r_po1 = await client.post(
+            "/v1/cards/payout",
+            headers={"Idempotency-Key": "pout_001"},
+            json={"card_number": deb_pan, "amount_cents": 15_000, "source_name": "Casino Cashout"},
+        )
+        assert r_po1.status == 200
+        po1 = await r_po1.json()
+        assert po1["payout"]["payout_mode"] == "debit_credit"
+        assert po1["payout"]["account_id"] == "DRB-ALICE"
+        assert po1["idempotent_replay"] is False
+
+        r_po1_dup = await client.post(
+            "/v1/cards/payout",
+            headers={"Idempotency-Key": "pout_001"},
+            json={"card_number": deb_pan, "amount_cents": 15_000, "source_name": "Casino Cashout"},
+        )
+        assert (await r_po1_dup.json())["idempotent_replay"] is True
+
+        # 3. Withdraw into Credit card -> blocked by default (403)!
+        r_po_cc_no = await client.post(
+            "/v1/cards/payout",
+            json={"card_id": cc_id, "amount_cents": 5_000, "source_name": "Casino Cashout"},
+        )
+        assert r_po_cc_no.status == 403
+
+        # 4. Spend 20_000 on Credit card, then test:
+        #    (a) Merchant partial refund (8_000) -> reduces credit balance to 12_000 & marks PARTIALLY_REFUNDED
+        #    (b) Payout with allow_credit_paydown=True for 12_000 -> pays balance down to 0!
+        #    (c) Payout with allow_credit_paydown=True when balance is 0 -> blocked (403, no overpay)!
+        r_i1 = await client.post(
+            "/v1/payment-intents",
+            json={"merchant_name": "Shop", "amount_cents": 20_000, "destination": "DRB:SHOP"},
+        )
+        i1 = (await r_i1.json())["intent"]["intent_id"]
+        r_tok = await client.post(
+            "/v1/cards/tokenize",
+            json={"intent_id": i1, "card_number": cc_pan, "expiry": cc_exp, "cvv": cc_cvv},
+        )
+        await client.post(f"/v1/payment-intents/{i1}/pay", json={"card_token": (await r_tok.json())["card_token"]})
+
+        # Partial merchant refund of 8_000 back to credit card
+        r_ref1 = await client.post(
+            "/v1/refunds",
+            headers={"Idempotency-Key": "ref_001"},
+            json={"intent_id": i1, "amount_cents": 8_000, "reason": "Damaged item"},
+        )
+        assert r_ref1.status == 200
+        ref1 = (await r_ref1.json())["refund"]
+        assert ref1["destination_type"] == "credit_card_paydown"
+        assert ref1["amount_cents"] == 8_000
+
+        # Idempotent refund retry returns same refund_id
+        r_ref1_dup = await client.post(
+            "/v1/refunds",
+            headers={"Idempotency-Key": "ref_001"},
+            json={"intent_id": i1, "amount_cents": 8_000},
+        )
+        assert (await r_ref1_dup.json())["idempotent_replay"] is True
+
+        # Over-refund (15_000 > remaining 12_000) rejected with 403
+        r_over_ref = await client.post("/v1/refunds", json={"intent_id": i1, "amount_cents": 15_000})
+        assert r_over_ref.status == 403
+
+        # Credit card balance is now 12_000; pay it down to 0 via allow_credit_paydown=True!
+        r_po_cc_ok = await client.post(
+            "/v1/cards/payout",
+            json={"card_id": cc_id, "amount_cents": 12_000, "allow_credit_paydown": True},
+        )
+        assert r_po_cc_ok.status == 200
+        assert (await r_po_cc_ok.json())["payout"]["payout_mode"] == "credit_paydown"
+
+        # Now balance is 0 -> another paydown payout is rejected (403)
+        r_po_cc_zero = await client.post(
+            "/v1/cards/payout",
+            json={"card_id": cc_id, "amount_cents": 100, "allow_credit_paydown": True},
+        )
+        assert r_po_cc_zero.status == 403
+
+        # 5. Debit card checkout + full merchant refund -> routes back to DRB:DRB-ALICE & marks REFUNDED
+        r_i2 = await client.post(
+            "/v1/payment-intents",
+            json={"merchant_name": "Shop", "amount_cents": 5_000, "destination": "DRB:SHOP"},
+        )
+        i2 = (await r_i2.json())["intent"]["intent_id"]
+        r_dtok = await client.post(
+            "/v1/cards/tokenize",
+            json={"intent_id": i2, "card_number": deb_pan, "expiry": deb_exp, "cvv": deb_cvv},
+        )
+        await client.post(f"/v1/payment-intents/{i2}/pay", json={"card_token": (await r_dtok.json())["card_token"]})
+
+        r_ref_full = await client.post("/v1/refunds", json={"intent_id": i2, "reason": "Full return"})
+        assert r_ref_full.status == 200
+        rf = (await r_ref_full.json())["refund"]
+        assert rf["destination_type"] == "debit_card"
+        assert rf["destination_address"] == "DRB:DRB-ALICE"
+        assert (await (await client.get(f"/v1/payment-intents/{i2}")).json())["intent"]["status"] == "REFUNDED"
+
+
+
 

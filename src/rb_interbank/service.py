@@ -428,6 +428,12 @@ def create_app(
     app.router.add_patch("/v1/me/preferences", _update_me_preferences)
     app.router.add_post("/v1/cards/tokenize-saved", _tokenize_saved_card)
 
+    # Card Payouts (Withdraw to Card) & Merchant Refunds
+    app.router.add_post("/v1/cards/payout", _card_payout)
+    app.router.add_get("/v1/cards/payouts", _list_card_payouts)
+    app.router.add_post("/v1/refunds", _create_refund)
+    app.router.add_get("/v1/refunds", _list_refunds)
+
     # Hosted Checkout Pages (Merchant Intent + Blind Pay Code)
     app.router.add_get("/pay/code/{code}", _checkout_page)
     app.router.add_get("/pay/{intent_id}", _checkout_page)
@@ -1154,6 +1160,7 @@ async def _pay_intent(request: web.Request) -> web.Response:
             tx_ref=redeemed["tx_ref"],
             payment_method="rb_card",
             card_last4=redeemed["card_last4"],
+            card_id=redeemed["card_id"],
         )
         if updated and updated.get("webhook_url"):
             asyncio.create_task(
@@ -1282,6 +1289,7 @@ async def _confirm_pay_code(request: web.Request) -> web.Response:
         payer_label = f"RB Card ({redeemed['bank_code']} •••• {redeemed['card_last4']})"
         tx_ref = redeemed["tx_ref"]
         method = "rb_card"
+        paid_card_id = redeemed["card_id"]
     else:
         payer = str(body.get("payer") or "").strip()
         if not payer:
@@ -1289,8 +1297,9 @@ async def _confirm_pay_code(request: web.Request) -> web.Response:
         payer_label = payer
         tx_ref = f"rbcode_{secrets.token_hex(6)}"
         method = "account"
+        paid_card_id = ""
 
-    updated = store.confirm_pay_code(rec["code"], payer_label=payer_label, tx_ref=tx_ref)
+    updated = store.confirm_pay_code(rec["code"], payer_label=payer_label, tx_ref=tx_ref, card_id=paid_card_id)
     split_receipts = [
         {**sp, "tx_ref": f"{tx_ref}_s{i+1}"}
         for i, sp in enumerate(rec.get("splits") or [])
@@ -2661,6 +2670,70 @@ async def _tokenize_saved_card(request: web.Request) -> web.Response:
                 )
             )
     return web.json_response(result)
+
+
+async def _card_payout(request: web.Request) -> web.Response:
+    """Withdraw / push funds from a service into an RB Debit Card (or optional Credit Card paydown)."""
+    body = await request.json()
+    idem = (request.headers.get("Idempotency-Key") or "").strip()
+    store = request.app[STORE_KEY]
+    try:
+        payout, replay = store.payout_to_card(
+            card_id=_bound_str(body.get("card_id"), 48),
+            card_number=_bound_str(body.get("card_number"), 24),
+            amount_cents=int(body.get("amount_cents") or 0),
+            source_name=_bound_str(body.get("source_name") or "Service Payout", 80),
+            memo=str(body.get("memo") or ""),
+            currency=_bound_str(body.get("currency") or "RMD", 8),
+            allow_credit_paydown=bool(body.get("allow_credit_paydown", False)),
+            idempotency_key=idem,
+        )
+    except PermissionError as exc:
+        return web.json_response({"code": "payout_not_allowed", "error": str(exc)}, status=403)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+
+    if not replay:
+        bank = store.get_bank(payout["bank_code"])
+        if bank and bank.get("webhook_url"):
+            asyncio.create_task(
+                _fire_signed_webhook(
+                    bank["webhook_url"],
+                    "card.payout_settled",
+                    payout,
+                    request.app[RICS_SECRET_KEY],
+                )
+            )
+    return web.json_response({"payout": payout, "idempotent_replay": replay})
+
+
+async def _list_card_payouts(request: web.Request) -> web.Response:
+    card_id = request.query.get("card_id") or None
+    return web.json_response({"payouts": request.app[STORE_KEY].list_card_payouts(card_id=card_id)})
+
+
+async def _create_refund(request: web.Request) -> web.Response:
+    """Issue a full or partial merchant refund for a Payment Intent or Pay Code."""
+    body = await request.json()
+    idem = (request.headers.get("Idempotency-Key") or "").strip()
+    amt = body.get("amount_cents")
+    try:
+        refund, replay = request.app[STORE_KEY].create_refund(
+            intent_id=_bound_str(body.get("intent_id"), 64),
+            pay_code=_bound_str(body.get("pay_code"), 32),
+            amount_cents=int(amt) if amt is not None else None,
+            reason=str(body.get("reason") or ""),
+            idempotency_key=idem,
+        )
+    except PermissionError as exc:
+        return web.json_response({"code": "refund_not_allowed", "error": str(exc)}, status=403)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"refund": refund, "idempotent_replay": replay})
+
+
+async def _list_refunds(request: web.Request) -> web.Response:
+    return web.json_response({"refunds": request.app[STORE_KEY].list_refunds()})
 
 
 async def _export_statement(request: web.Request) -> web.Response:
