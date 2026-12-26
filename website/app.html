@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Console · RB Interbank</title>
-  <meta name="description" content="RB Interbank interactive console: Blind Pay Codes, Self-Service 12-Digit RB Cards with Discord DM 2FA, Automated Standing Orders &amp; Payroll, Universal Handles, and Bank BIN Management." />
+  <meta name="description" content="RB Interbank interactive console: Pay Codes, Self-Service 12-Digit RB Cards with Discord DM 2FA, Automated Standing Orders &amp; Payroll, Universal Handles, and Bank BIN Management." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Console · RB Interbank" />
-  <meta property="og:description" content="Manage blind Pay Codes, 12-digit RB Cards, automated payroll, universal handles, and bank BIN holds." />
+  <meta property="og:description" content="Manage Pay Codes, 12-digit RB Cards, automated payroll, universal handles, and bank BIN holds." />
   <meta property="og:url" content="https://interbank.rbsoft.dev/app" />
   <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
   <meta name="twitter:card" content="summary" />
@@ -83,7 +83,7 @@
 
       <!-- Personal: Pay a Code -->
       <section id="sub-p-pay" class="sub-pane">
-        <div class="card" style="max-width:660px;">
+        <div class="card" style="max-width:660px;margin:0 auto;">
           <h2>Pay via Pay Code</h2>
           <p class="sub">Enter a code like <code>pay X-AEGAG</code> or <code>X-AEGAG</code>. RB Interbank shows only the recipient and amount &mdash; their bank and account stay private.</p>
           <form onsubmit="previewPayCode(event)" class="row" style="align-items:flex-end;">
@@ -245,7 +245,7 @@
 
       <!-- Personal: Universal Handle -->
       <section id="sub-p-handle" class="sub-pane hidden">
-        <div class="card" style="max-width:720px;">
+        <div class="card" style="max-width:720px;margin:0 auto;">
           <h2>Set Default Interbank Destination</h2>
           <p class="sub">RICS v0.2 explicit opt-in. Bind your handle once so senders on RB Interbank and Qash can pay you without knowing which bank you use.</p>
           <form onsubmit="saveHandle(event)">
@@ -772,7 +772,6 @@
           <div class="blind-confirm">
             <div class="row" style="justify-content:space-between;">
               <span class="badge badge-code">${esc(pc.code)} &middot; ${esc(pc.status)}</span>
-              <span style="font-size:0.8rem;color:var(--ink-muted);">Blind &mdash; destination bank hidden</span>
             </div>
             <div style="margin-top:10px;">You&rsquo;re paying <strong>${esc(pc.payee_name)}</strong></div>
             <div class="blind-amount">${fmtRmd(pc.amount_cents)}</div>

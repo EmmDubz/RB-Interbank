@@ -533,42 +533,45 @@ def _execute_payroll_batch(store: InterbankStore, batch: dict[str, Any]) -> dict
 # ------------------------------------------------------------------
 
 
+_HTML_HEADERS = {"Cache-Control": "no-cache, must-revalidate"}
+
+
 async def _index(_request: web.Request) -> web.FileResponse:
-    return web.FileResponse(WEBSITE / "index.html")
+    return web.FileResponse(WEBSITE / "index.html", headers=_HTML_HEADERS)
 
 
 async def _console_page(_request: web.Request) -> web.FileResponse:
     app_html = WEBSITE / "app.html"
     if app_html.is_file():
-        return web.FileResponse(app_html)
-    return web.FileResponse(WEBSITE / "index.html")
+        return web.FileResponse(app_html, headers=_HTML_HEADERS)
+    return web.FileResponse(WEBSITE / "index.html", headers=_HTML_HEADERS)
 
 
 async def _privacy_page(_request: web.Request) -> web.FileResponse:
     priv_html = WEBSITE / "privacy.html"
     if priv_html.is_file():
-        return web.FileResponse(priv_html)
+        return web.FileResponse(priv_html, headers=_HTML_HEADERS)
     raise web.HTTPNotFound()
 
 
 async def _docs_page(_request: web.Request) -> web.FileResponse:
     p = WEBSITE / "docs.html"
     if p.is_file():
-        return web.FileResponse(p)
+        return web.FileResponse(p, headers=_HTML_HEADERS)
     raise web.HTTPNotFound()
 
 
 async def _get_started_page(_request: web.Request) -> web.FileResponse:
     p = WEBSITE / "get-started.html"
     if p.is_file():
-        return web.FileResponse(p)
+        return web.FileResponse(p, headers=_HTML_HEADERS)
     raise web.HTTPNotFound()
 
 
 async def _sandbox_page(_request: web.Request) -> web.FileResponse:
     p = WEBSITE / "sandbox.html"
     if p.is_file():
-        return web.FileResponse(p)
+        return web.FileResponse(p, headers=_HTML_HEADERS)
     raise web.HTTPNotFound()
 
 

@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RB Interbank · Instant Interbank Network for Redmont</title>
-  <meta name="description" content="Zero-fee, zero-custody interbank network for DemocracyCraft. RICS v0.2 interoperability with Qash, blind Pay Codes, automated payroll, and anti-skimming 12-digit RB Cards." />
+  <meta name="description" content="Zero-fee, zero-custody interbank network for DemocracyCraft. RICS v0.2 interoperability with Qash, Pay Codes, automated payroll, and anti-skimming 12-digit RB Cards." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="RB Interbank · Instant Interbank Network for Redmont" />
-  <meta property="og:description" content="Zero-fee dual-rail transfers, blind Pay Codes, automated payroll, and anti-skimming 12-digit RB Cards with Discord DM 2FA." />
+  <meta property="og:description" content="Zero-fee dual-rail transfers, Pay Codes, automated payroll, and anti-skimming 12-digit RB Cards with Discord DM 2FA." />
   <meta property="og:url" content="https://interbank.rbsoft.dev/" />
   <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
   <meta name="twitter:card" content="summary" />
@@ -196,7 +196,7 @@
             const pc = d.pay_code_info;
             box.innerHTML = `
               <div class="blind-confirm" style="margin-top:0;">
-                <div style="font-size:0.85rem;color:var(--ink-muted);">Blind Pay Code <code>${esc(pc.code)}</code> &middot; Destination private</div>
+                <div style="font-size:0.85rem;color:var(--ink-muted);">Pay Code <code>${esc(pc.code)}</code></div>
                 <div style="margin-top:6px;">You&rsquo;re paying <strong>${esc(pc.payee_name)}</strong></div>
                 <div class="blind-amount">${fmtRmd(pc.amount_cents)}</div>
                 ${pc.memo ? `<div style="font-size:0.86rem;color:var(--ink-muted);margin-bottom:10px;">Note: ${esc(pc.memo)}</div>` : ''}

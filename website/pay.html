@@ -220,6 +220,10 @@
       } catch (e) { return; }
 
       if (!meState.authenticated) {
+        if (activeSession && activeSession.merchant_name === 'Redmont Demo Goods') {
+          box.innerHTML = '';
+          return;
+        }
         box.innerHTML = `
           <a class="btn-ghost" style="width:100%;justify-content:center;gap:8px;font-size:0.86rem;" href="${esc(meState.login_url)}">Sign in with Discord for saved cards</a>`;
         return;

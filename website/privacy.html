@@ -130,7 +130,7 @@
       <h2>3. Data We Process &amp; Lawful Basis (GDPR Art. 6)</h2>
       <ul>
         <li><strong>Universal Handles (explicit opt-in):</strong> When you explicitly opt in to bind a handle, we store your handle, display name, optional Minecraft username/UUID, Discord user ID, avatar URL, and chosen destination under <em>consent / contract</em>. When origin banks query in blind mode, only an opaque 15-minute <code>routing_token</code> and safe display fields are shared.</li>
-        <li><strong>Blind Pay Codes &amp; Hosted Checkout:</strong> Destination bank/account details are hidden from payers; transaction references and counterparty audit logs are retained under <em>contract &amp; legal/regulatory compliance</em> (FRB reporting, AML, and dispute resolution).</li>
+        <li><strong>Pay Codes &amp; Hosted Checkout:</strong> Destination bank/account details are kept private from payers; transaction references and counterparty audit logs are retained under <em>contract &amp; legal/regulatory compliance</em> (FRB reporting, AML, and dispute resolution).</li>
         <li><strong>12-Digit RB Interbank Cards:</strong> Full card numbers and CVVs are revealed once on issuance and <strong>never stored in plaintext</strong>. We store only keyed HMAC-SHA256 / PBKDF2-SHA256 hashes, 4-digit BIN, last 4 digits, cardholder name, optional Discord ID (for issuing bank DM 2FA), and authorization logs under <em>contract &amp; fraud prevention (legitimate interest)</em>.</li>
         <li><strong>Automated Standing Orders &amp; Payroll:</strong> Schedule rules, recipient addresses, amounts, and run receipts are stored under <em>contract</em> to execute authorized payments.</li>
       </ul>
