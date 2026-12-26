@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sandbox · RB Interbank</title>
-  <meta name="description" content="Try RB Interbank card checkout live with built-in test Debit and Credit cards." />
+  <meta name="description" content="Try RB Interbank card checkout and Pay Codes live with built-in test cards." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Sandbox · RB Interbank" />
-  <meta property="og:description" content="Try RB Interbank card checkout live with built-in test cards." />
+  <meta property="og:description" content="Try RB Interbank card checkout and Pay Codes live." />
   <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
   <meta name="twitter:card" content="summary" />
   <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
@@ -18,10 +18,12 @@
   <script src="/embed.js" defer></script>
   <script src="/nav-auth.js" defer></script>
   <style>
-    .sb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+    .sb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
     .sb-product { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
     .sb-price { font-family: 'Archivo', sans-serif; font-style: italic; font-weight: 800; font-size: 1.6rem; color: var(--ink); }
-    .sb-card-chip { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
+    .sb-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .sb-actions .btn, .sb-actions .btn-ghost { width: 100%; justify-content: center; text-align: center; }
+    .sb-code-box { width: 100%; text-align: center; background: var(--surface-2); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; font-size: 0.84rem; }
   </style>
 </head>
 <body>
@@ -44,12 +46,8 @@
     <div class="page-head" style="text-align:center;flex-direction:column;align-items:center;">
       <div>
         <h1>Redmont Demo Goods</h1>
-        <p class="sub" style="margin:0;">Try RB Interbank card checkout using either built-in test card below &mdash; no login required.</p>
+        <p class="sub" style="margin:0;">Try RB Interbank card checkout or generate a Pay Code &mdash; no login required.</p>
       </div>
-    </div>
-
-    <div class="grid-2" id="sb-cards-grid" style="margin-bottom:24px;">
-      <div class="sb-card-chip"><p class="sub" style="margin:0;">Loading test cards...</p></div>
     </div>
 
     <div class="sb-grid">
@@ -59,8 +57,10 @@
           <p class="sub" style="margin:0 0 12px;">64x Diamond Blocks delivered to Reveille Plaza.</p>
           <div class="sb-price">R$ 150.00</div>
         </div>
-        <div id="prod-act-0">
-          <button class="btn" style="width:100%;" type="button" onclick="payItem(0, 'Diamond Block Stack', 15000, this)">Pay R$ 150.00</button>
+        <div class="sb-actions" id="prod-act-0">
+          <button class="btn" type="button" onclick="payByCard(0, 'Diamond Block Stack', 15000, this)">Pay by Card</button>
+          <button class="btn-ghost btn-sm" type="button" onclick="generatePayCode(0, 'Diamond Block Stack', 15000, this)">Generate Pay Code</button>
+          <div id="prod-code-0" class="sb-code-box hidden"></div>
         </div>
       </div>
 
@@ -70,8 +70,10 @@
           <p class="sub" style="margin:0 0 12px;">Orders over R$ 500 trigger 2FA verification.</p>
           <div class="sb-price">R$ 1,250.00</div>
         </div>
-        <div id="prod-act-1">
-          <button class="btn" style="width:100%;" type="button" onclick="payItem(1, 'Commercial Plot Deed', 125000, this)">Pay R$ 1,250.00</button>
+        <div class="sb-actions" id="prod-act-1">
+          <button class="btn" type="button" onclick="payByCard(1, 'Commercial Plot Deed', 125000, this)">Pay by Card</button>
+          <button class="btn-ghost btn-sm" type="button" onclick="generatePayCode(1, 'Commercial Plot Deed', 125000, this)">Generate Pay Code</button>
+          <div id="prod-code-1" class="sb-code-box hidden"></div>
         </div>
       </div>
 
@@ -81,8 +83,10 @@
           <p class="sub" style="margin:0 0 12px;">1-month storefront server tier.</p>
           <div class="sb-price">R$ 50.00</div>
         </div>
-        <div id="prod-act-2">
-          <button class="btn" style="width:100%;" type="button" onclick="payItem(2, 'Redmont Cloud Hosting', 5000, this)">Pay R$ 50.00</button>
+        <div class="sb-actions" id="prod-act-2">
+          <button class="btn" type="button" onclick="payByCard(2, 'Redmont Cloud Hosting', 5000, this)">Pay by Card</button>
+          <button class="btn-ghost btn-sm" type="button" onclick="generatePayCode(2, 'Redmont Cloud Hosting', 5000, this)">Generate Pay Code</button>
+          <div id="prod-code-2" class="sb-code-box hidden"></div>
         </div>
       </div>
     </div>
@@ -105,33 +109,26 @@
 
   <script>
     function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-    function fmtRmd(c) { return 'R$ ' + (Number(c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
-    async function copyCardNum(num, btn) {
+    async function copyCmd(txt, btn) {
       try {
-        await navigator.clipboard.writeText(num);
+        await navigator.clipboard.writeText(txt);
         const prev = btn.textContent;
         btn.textContent = 'Copied';
         setTimeout(() => { btn.textContent = prev; }, 1200);
       } catch (e) {}
     }
 
-    async function loadTestCards() {
-      const grid = document.getElementById('sb-cards-grid');
-      const res = await fetch('/v1/sandbox/cards');
-      if (!res.ok) { grid.innerHTML = '<div class="sb-card-chip"><p class="sub" style="margin:0;">Could not load test cards.</p></div>'; return; }
-      const { cards } = await res.json();
-      grid.innerHTML = cards.map(c => `
-        <div class="sb-card-chip">
-          <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-            <strong>${esc(c.label)}</strong>
-            <button class="btn-ghost btn-sm" type="button" onclick="copyCardNum('${esc(c.card_number)}', this)">Copy Number</button>
-          </div>
-          <div style="font-size:0.88rem;"><code>${esc(c.card_number)}</code> &middot; Exp <code>${esc(c.expiry)}</code> &middot; CVV <code>${esc(c.cvv)}</code></div>
-        </div>`).join('');
+    function resetProductActions(idx, item, amountCents, badgeHtml = '') {
+      const act = document.getElementById('prod-act-' + idx);
+      act.innerHTML = `
+        ${badgeHtml}
+        <button class="btn" type="button" onclick="payByCard(${idx}, '${esc(item)}', ${amountCents}, this)">Pay by Card</button>
+        <button class="btn-ghost btn-sm" type="button" onclick="generatePayCode(${idx}, '${esc(item)}', ${amountCents}, this)">Generate Pay Code</button>
+        <div id="prod-code-${idx}" class="sb-code-box hidden"></div>`;
     }
 
-    async function payItem(idx, item, amountCents, btn) {
+    async function payByCard(idx, item, amountCents, btn) {
       btn.disabled = true;
       const prev = btn.textContent;
       btn.textContent = 'Opening...';
@@ -147,12 +144,36 @@
           onPaid: (info) => {
             const act = document.getElementById('prod-act-' + idx);
             act.innerHTML = `
-              <div class="row" style="justify-content:space-between;align-items:center;gap:8px;">
+              <div class="row" style="width:100%;justify-content:space-between;align-items:center;gap:8px;">
                 <span class="badge badge-rb">Paid · ${esc(info.tx_ref || 'OK')}</span>
-                <button class="btn-ghost btn-sm" type="button" onclick="refundItem(${idx}, '${esc(intentId)}', '${esc(item)}', ${amountCents}, this)">Refund</button>
+                <button class="btn-ghost btn-sm" style="width:auto;" type="button" onclick="refundItem(${idx}, '${esc(intentId)}', '${esc(item)}', ${amountCents}, this)">Refund</button>
               </div>`;
           }
         });
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prev;
+      }
+    }
+
+    async function generatePayCode(idx, item, amountCents, btn) {
+      btn.disabled = true;
+      const prev = btn.textContent;
+      btn.textContent = 'Generating...';
+      try {
+        const res = await fetch('/v1/pay-codes', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ payee_name: 'Redmont Demo Goods', payee_type: 'business', destination: 'SBOX:MERCHANT', amount_cents: amountCents, memo: item })
+        });
+        const d = await res.json();
+        if (!res.ok) return;
+        const pc = d.pay_code;
+        const box = document.getElementById('prod-code-' + idx);
+        box.classList.remove('hidden');
+        box.innerHTML = `
+          <div style="font-weight:700;font-size:1rem;margin-bottom:4px;"><code>${esc(pc.pay_command)}</code></div>
+          <div style="font-size:0.78rem;color:var(--ink-muted);margin-bottom:8px;">In-game: <code>/pay RB ${(amountCents / 100).toFixed(2)}</code> (memo <code>${esc(pc.code)}</code>)</div>
+          <button class="btn-ghost btn-sm" style="width:auto;" type="button" onclick="copyCmd('${esc(pc.pay_command)}', this)">Copy Code</button>`;
       } finally {
         btn.disabled = false;
         btn.textContent = prev;
@@ -168,16 +189,10 @@
           body: JSON.stringify({ intent_id: intentId, reason: 'Sandbox refund' })
         });
         if (res.ok) {
-          document.getElementById('prod-act-' + idx).innerHTML = `
-            <div class="row" style="justify-content:space-between;align-items:center;gap:8px;">
-              <span class="badge badge-amber">Refunded</span>
-              <button class="btn btn-sm" type="button" onclick="payItem(${idx}, '${esc(item)}', ${amountCents}, this)">Pay Again</button>
-            </div>`;
+          resetProductActions(idx, item, amountCents, '<span class="badge badge-amber">Refunded</span>');
         }
       } finally { btn.disabled = false; }
     }
-
-    loadTestCards();
   </script>
 </body>
 </html>

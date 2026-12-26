@@ -63,6 +63,8 @@
     let pollTimer = null;
     let meState = null;
     let selectedSavedCardId = null;
+    let sandboxPresetCards = [];
+    let selectedSandboxIdx = 0;
 
     const SEC_LABELS = { auto: '1-Click', cvv: 'CVV', '2fa': '2FA', cvv_and_2fa: 'CVV + 2FA' };
 
@@ -213,6 +215,24 @@
     async function loadSavedWallet(amt) {
       const box = document.getElementById('saved-wallet-box');
       if (!box) return;
+
+      // Sandbox demo checkout: show the 2 built-in preset cards directly (no Discord login needed!)
+      if (activeSession && activeSession.merchant_name === 'Redmont Demo Goods') {
+        try {
+          const sbRes = await fetch('/v1/sandbox/cards');
+          if (sbRes.ok) {
+            const sbData = await sbRes.json();
+            sandboxPresetCards = sbData.cards || [];
+            if (sandboxPresetCards.length) {
+              const manualWrap = document.getElementById('manual-card-wrap');
+              if (manualWrap) manualWrap.removeAttribute('open');
+              renderSandboxPresetPicker(amt);
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+
       try {
         const res = await fetch('/v1/me?next=' + encodeURIComponent(location.href));
         if (!res.ok) return;
@@ -220,10 +240,6 @@
       } catch (e) { return; }
 
       if (!meState.authenticated) {
-        if (activeSession && activeSession.merchant_name === 'Redmont Demo Goods') {
-          box.innerHTML = '';
-          return;
-        }
         box.innerHTML = `
           <a class="btn-ghost" style="width:100%;justify-content:center;gap:8px;font-size:0.86rem;" href="${esc(meState.login_url)}">Sign in with Discord for saved cards</a>`;
         return;
@@ -283,6 +299,61 @@
     function selectSavedCard(cardId) {
       selectedSavedCardId = cardId;
       if (activeSession) renderSavedCardsPicker(fmtRmd(activeSession.amount_cents));
+    }
+
+    function renderSandboxPresetPicker(amt) {
+      const box = document.getElementById('saved-wallet-box');
+      if (!box || !sandboxPresetCards.length) return;
+      box.innerHTML = `
+        <div style="font-size:0.8rem;color:var(--ink-muted);margin-bottom:8px;">Preset Test Cards</div>
+        <div style="display:grid;gap:8px;margin-bottom:12px;">
+          ${sandboxPresetCards.map((c, idx) => {
+            const active = idx === selectedSandboxIdx;
+            const bg = c.card_type === 'credit'
+              ? 'background:linear-gradient(135deg,#244D36,#10261A);'
+              : 'background:linear-gradient(135deg,#16325C,#0E1E38);';
+            return `<button type="button" onclick="selectSandboxCard(${idx})" style="width:100%;text-align:left;padding:10px 12px;border-radius:10px;border:2px solid ${active ? 'var(--orange)' : 'var(--rule)'};background:${active ? 'var(--bg-soft)' : 'var(--bg)'};cursor:pointer;display:flex;align-items:center;gap:12px;">
+              <div style="${bg}width:48px;height:32px;border-radius:5px;flex-shrink:0;position:relative;">
+                <span style="position:absolute;bottom:2px;right:4px;font-family:'Archivo',sans-serif;font-style:italic;font-weight:800;font-size:0.52rem;color:#fff;">RB</span>
+              </div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:700;font-size:0.86rem;color:var(--ink);">${esc(c.label)} ${c.card_type === 'credit' ? '<span class="badge badge-amber" style="margin-left:4px;">CREDIT</span>' : ''}</div>
+                <div style="font-size:0.76rem;color:var(--ink-muted);"><code>${esc(c.card_number)}</code> &middot; ${esc(c.expiry)}</div>
+              </div>
+            </button>`;
+          }).join('')}
+        </div>
+        <button id="sb-preset-btn" class="btn" type="button" style="width:100%;" onclick="submitSandboxPresetCard(this)">Pay ${amt}</button>`;
+    }
+
+    function selectSandboxCard(idx) {
+      selectedSandboxIdx = idx;
+      if (activeSession) renderSandboxPresetPicker(fmtRmd(activeSession.amount_cents));
+    }
+
+    async function submitSandboxPresetCard(btn) {
+      const card = sandboxPresetCards[selectedSandboxIdx];
+      if (!card) return;
+      const err = document.getElementById('card-err');
+      err.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Paying...';
+      try {
+        const payload = { card_number: card.card_number, expiry: card.expiry, cvv: card.cvv };
+        if (isPayCode) payload.pay_code = targetId;
+        else payload.intent_id = targetId;
+        const res = await fetch('/v1/cards/tokenize', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+        const d = await res.json();
+        if (!res.ok) { err.textContent = d.error || 'Card declined'; return; }
+        lastCardDesign = d.card_design || null;
+        lastBankName = d.bank_name || d.bank_code || '';
+        lastCardType = d.card_type || 'debit';
+        if (d.status === 'challenge_required') { showChallenge(d); return; }
+        await completeWithCardToken(d.card_token);
+      } finally {
+        btn.disabled = false;
+        if (activeSession) btn.textContent = 'Pay ' + fmtRmd(activeSession.amount_cents);
+      }
     }
 
     async function completeWithCardToken(token) {
