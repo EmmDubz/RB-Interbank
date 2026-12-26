@@ -570,7 +570,10 @@ async def _checkout_page(_request: web.Request) -> web.FileResponse:
 
 
 async def _styles(_: web.Request) -> web.FileResponse:
-    return web.FileResponse(WEBSITE / "styles.css")
+    return web.FileResponse(
+        WEBSITE / "styles.css",
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+    )
 
 
 async def _embed_js(_: web.Request) -> web.FileResponse:
