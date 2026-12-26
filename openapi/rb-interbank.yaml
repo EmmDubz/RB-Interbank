@@ -225,7 +225,7 @@ paths:
         "200": { description: Approved with card_token or Denied (with optional card freeze) }
   /v1/cards/challenges/{challenge_id}/verify:
     post:
-      summary: Verify 6-digit backup OTP approval code to release card_token
+      summary: Verify 6-digit TOTP Authenticator app code (or backup OTP) to release card_token
       parameters:
         - name: challenge_id
           in: path
@@ -233,6 +233,187 @@ paths:
           schema: { type: string }
       responses:
         "200": { description: Single-use card_token released }
+  /v1/cards/{card_id}/repay:
+    post:
+      summary: Repay balance on a revolving RB Credit Card
+      parameters:
+        - name: card_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated credit card balance and repayment receipt }
+  /v1/cards/{card_id}/statement:
+    get:
+      summary: Get credit or debit card statement (utilization, charges, repayments)
+      parameters:
+        - name: card_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Card statement summary }
+  /v1/card-designs:
+    get:
+      summary: List custom bank card designs (ISO ID-1 856x540)
+      responses:
+        "200": { description: Card design list }
+  /v1/banks/{bank_code}/card-design:
+    post:
+      summary: Upload a custom 856x540 PNG/JPEG/WebP bank card design (permanent EMV chip and RB corner mark overlaid automatically)
+      parameters:
+        - name: bank_code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Saved card design metadata and image_url }
+  /v1/2fa/totp/enroll:
+    post:
+      summary: Start RFC 6238 Authenticator App (TOTP) enrollment (returns QR SVG + Base32 secret)
+      responses:
+        "200": { description: TOTP secret, otpauth URI, and inline QR SVG }
+  /v1/2fa/totp/confirm:
+    post:
+      summary: Confirm Authenticator App enrollment with a live 6-digit TOTP code
+      responses:
+        "200": { description: TOTP confirmed and active for card checkout 2FA }
+  /v1/2fa/totp/status:
+    get:
+      summary: Check whether TOTP Authenticator 2FA is enabled for a user
+      responses:
+        "200": { description: TOTP status }
+  /v1/2fa/totp:
+    delete:
+      summary: Disable TOTP Authenticator 2FA
+      responses:
+        "200": { description: TOTP disabled }
+  /v1/mandates:
+    get:
+      summary: List Direct Debit / Subscription Mandates
+      responses:
+        "200": { description: Mandate list }
+    post:
+      summary: Create a capped Direct Debit / Subscription Mandate (starts PENDING_APPROVAL)
+      responses:
+        "200": { description: Created mandate }
+  /v1/mandates/{mandate_id}/approve:
+    post:
+      summary: Customer approves a pending Direct Debit Mandate
+      parameters:
+        - name: mandate_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Mandate activated }
+  /v1/mandates/{mandate_id}/charge:
+    post:
+      summary: Merchant charges an active Mandate within its per-charge and period caps (idempotent)
+      parameters:
+        - name: mandate_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Mandate charge receipt }
+  /v1/mandates/{mandate_id}/revoke:
+    post:
+      summary: 1-click customer or merchant revocation of a Direct Debit Mandate
+      parameters:
+        - name: mandate_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Mandate revoked }
+  /v1/escrows:
+    get:
+      summary: List buyer-protected Escrows (E-XXXXX)
+      responses:
+        "200": { description: Escrow list }
+    post:
+      summary: Create an Escrow trade (OPEN -> FUNDED -> RELEASED / DISPUTED / REFUNDED)
+      responses:
+        "200": { description: Created escrow }
+  /v1/escrows/{id_or_code}/fund:
+    post:
+      summary: Fund an OPEN Escrow
+      parameters:
+        - name: id_or_code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Escrow funded }
+  /v1/escrows/{id_or_code}/release:
+    post:
+      summary: Release funded Escrow to seller (buyer or arbiter)
+      parameters:
+        - name: id_or_code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Escrow released }
+  /v1/escrows/{id_or_code}/dispute:
+    post:
+      summary: Flag a funded Escrow as DISPUTED for arbiter review
+      parameters:
+        - name: id_or_code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Escrow disputed }
+  /v1/escrows/{id_or_code}/refund:
+    post:
+      summary: Refund a funded or disputed Escrow back to buyer
+      parameters:
+        - name: id_or_code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Escrow refunded }
+  /v1/ingame/deposit:
+    post:
+      summary: Settle an in-game /pay RB <amount> (or member bank) deposit by Pay Code (with splits) or Universal Handle
+      responses:
+        "200": { description: Deposit settled (idempotent on dc_txn_id) }
+  /v1/statements/export:
+    get:
+      summary: Export accounting statements in CSV or JSON format
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, json] }
+        - name: category
+          in: query
+          schema: { type: string, enum: [all, intents, pay_codes, mandates, escrows, transfers, ingame] }
+      responses:
+        "200": { description: CSV or JSON statement export }
+  /embed.js:
+    get:
+      summary: 1-line drop-in hosted popup checkout widget (isolated popup + postMessage merchant confirmation)
+      responses:
+        "200": { description: JavaScript widget }
+  /v1/me:
+    get:
+      summary: Return signed-in Discord user, checkout security preference, and saved active RB Cards with bank designs
+      responses:
+        "200": { description: Wallet session state and saved cards }
+  /v1/me/preferences:
+    patch:
+      summary: Update user checkout security mode (auto, cvv, 2fa, or cvv_and_2fa) for saved cards
+      responses:
+        "200": { description: Updated preferences }
+  /v1/cards/tokenize-saved:
+    post:
+      summary: Authorize a saved RB Card for a signed-in Discord user respecting their security preference
+      responses:
+        "200": { description: Single-use card_token or 2FA challenge_required }
+        "403": { description: Cross-origin blocked, invalid CVV, or limit exceeded }
   /rb/v1/lookup:
     post:
       summary: Bank node hook — search local payees

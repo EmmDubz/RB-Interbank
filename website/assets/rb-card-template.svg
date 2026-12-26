@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 540" width="856" height="540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14294A"/>
+      <stop offset="55%" stop-color="#1E3B6B"/>
+      <stop offset="100%" stop-color="#0E1E38"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E6E8EC"/>
+      <stop offset="50%" stop-color="#C5CBD3"/>
+      <stop offset="100%" stop-color="#9CA3AF"/>
+    </linearGradient>
+  </defs>
+  <!-- Card Canvas (ISO/IEC 7810 ID-1 Ratio: 856 x 540 px) -->
+  <rect x="0" y="0" width="856" height="540" rx="34" fill="url(#bg)"/>
+  <rect x="10" y="10" width="836" height="520" rx="28" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2" stroke-dasharray="10 8"/>
+
+  <!-- Safe Zone: Bank Logo & Name (Top-Left) -->
+  <rect x="52" y="48" width="360" height="104" rx="12" fill="rgba(242,100,25,0.14)" stroke="#F26419" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="72" y="92" fill="#F5EFE6" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700">BANK LOGO &amp; NAME ZONE</text>
+  <text x="72" y="124" fill="#D9CFC4" font-family="Inter, Arial, sans-serif" font-size="16">Keep within top-left safe area (52,48 — 412,152)</text>
+
+  <!-- Permanent Overlay: EMV Chip + Contactless Waves (Middle-Left) -->
+  <rect x="64" y="198" width="96" height="72" rx="12" fill="url(#chip)" stroke="#6B7280" stroke-width="2"/>
+  <line x1="64" y1="222" x2="160" y2="222" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="64" y1="246" x2="160" y2="246" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="96" y1="198" x2="96" y2="270" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="128" y1="198" x2="128" y2="270" stroke="#6B7280" stroke-width="1.5"/>
+  <g fill="none" stroke="#F5EFE6" stroke-width="4" stroke-linecap="round" opacity="0.88">
+    <path d="M188 220 A18 18 0 0 1 188 248"/>
+    <path d="M200 210 A30 30 0 0 1 200 258"/>
+    <path d="M212 200 A42 42 0 0 1 212 268"/>
+  </g>
+  <text x="64" y="300" fill="#D9CFC4" font-family="Inter, Arial, sans-serif" font-size="15">PERMANENT EMV CHIP &amp; CONTACTLESS OVERLAY (DO NOT PLACE TEXT HERE)</text>
+
+  <!-- Permanent Overlay: RB Network Mark (Bottom-Right) -->
+  <rect x="650" y="424" width="154" height="72" rx="12" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.45)" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="727" y="473" text-anchor="middle" fill="#F5EFE6" font-family="Archivo, Arial, sans-serif" font-style="italic" font-weight="800" font-size="42">RB</text>
+  <text x="650" y="412" fill="#D9CFC4" font-family="Inter, Arial, sans-serif" font-size="14">PERMANENT RB MARK</text>
+
+  <!-- Spec Footer -->
+  <text x="52" y="488" fill="rgba(245,239,230,0.75)" font-family="ui-monospace, monospace" font-size="15">RB Interbank Card Template · 856 x 540 px (PNG / JPEG / WebP, max 1.5 MB)</text>
+</svg>

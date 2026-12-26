@@ -1040,3 +1040,344 @@ async def test_audit_hardening_seo_privacy_404_ssrf_and_auth_gates(tmp_path):
         assert (await r_sess_ok.json())["card"]["owner_discord_id"] == "5551234"
 
 
+async def test_credit_cards_designs_totp_and_discord_saved_card_checkout(tmp_path):
+    import base64
+    import hashlib
+    import hmac
+    import io
+    from PIL import Image
+    from rb_interbank.totp import totp_code
+
+    sess_secret = "saved_cards_session_secret"
+    app = create_app(
+        db_path=tmp_path / "pro_cards.db",
+        session_secret=sess_secret,
+        enable_scheduler=False,
+    )
+    async with TestClient(TestServer(app)) as client:
+        # 1. Enroll bank & upload a custom PNG card design
+        r_b = await client.post(
+            "/v1/banks/enroll",
+            json={"bank_code": "DRB", "bank_name": "De Ruyter Bank", "bin_prefix": "4500"},
+        )
+        assert r_b.status == 200
+        bank_key = (await r_b.json())["api_key"]
+
+        # Valid PNG upload resized to 856x540
+        img = Image.new("RGB", (400, 250), (22, 50, 92))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        r_des = await client.post(
+            "/v1/banks/DRB/card-design",
+            headers={"X-RB-Bank-Key": bank_key},
+            json={
+                "design_name": "DRB Navy",
+                "chip_style": "gold",
+                "text_theme": "light",
+                "image_base64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                "set_as_default": True,
+            },
+        )
+        assert r_des.status == 200
+        des = (await r_des.json())["design"]
+        assert des["image_url"].startswith("/v1/card-designs/")
+        r_img = await client.get(des["image_url"])
+        assert r_img.status == 200
+        served = Image.open(io.BytesIO(await r_img.read()))
+        assert served.size == (856, 540)
+
+        # Fake non-image bytes rejected with 400
+        r_bad_img = await client.post(
+            "/v1/banks/DRB/card-design",
+            headers={"X-RB-Bank-Key": bank_key},
+            json={
+                "design_name": "Evil",
+                "image_base64": base64.b64encode(b"<script>alert(1)</script>").decode("ascii"),
+            },
+        )
+        assert r_bad_img.status == 400
+
+        # 2. Issue a revolving RB Credit Card (limit R$ 500 = 50_000 cents)
+        r_cc = await client.post(
+            "/v1/cards/issue",
+            headers={"X-RB-Bank-Key": bank_key},
+            json={
+                "bank_code": "DRB",
+                "account_id": "DRB-CREDIT",
+                "cardholder_name": "EmmDubz",
+                "owner_discord_id": "777888999",
+                "card_type": "credit",
+                "credit_limit_cents": 50_000,
+                "apr_bps": 1800,
+                "billing_cycle_day": 15,
+                "twofa_mode": "off",
+            },
+        )
+        assert r_cc.status == 200
+        cc_data = await r_cc.json()
+        cc_id = cc_data["card"]["card_id"]
+        cc_cvv = cc_data["one_time_credentials"]["cvv"]
+        assert cc_data["card"]["card_type"] == "credit"
+        assert cc_data["card"]["credit_limit_cents"] == 50_000
+
+        # Signed Discord session cookie for user 777888999
+        payload_b64 = base64.urlsafe_b64encode(
+            json.dumps({"id": "777888999", "username": "EmmDubz", "exp": int(time.time()) + 3600}, separators=(",", ":")).encode()
+        ).decode("ascii")
+        sig = hmac.new(sess_secret.encode(), payload_b64.encode(), hashlib.sha256).hexdigest()
+        cookies = {"rbsoft_session": f"{payload_b64}.{sig}"}
+
+        # 3. GET /v1/me returns saved card + bank design + default 'cvv' mode
+        r_me = await client.get("/v1/me", cookies=cookies)
+        assert r_me.status == 200
+        me = await r_me.json()
+        assert me["authenticated"] is True
+        assert len(me["cards"]) == 1
+        assert me["cards"][0]["effective_quick_pay_mode"] == "cvv"
+        assert me["cards"][0]["card_design"]["chip_style"] == "gold"
+
+        # 4. Saved-card checkout in 'cvv' mode rejects missing CVV, accepts valid CVV
+        r_i1 = await client.post(
+            "/v1/payment-intents",
+            json={"merchant_name": "Shop", "amount_cents": 30_000, "destination": "DRB:SHOP"},
+        )
+        i1 = (await r_i1.json())["intent"]["intent_id"]
+
+        r_nocvv = await client.post(
+            "/v1/cards/tokenize-saved",
+            cookies=cookies,
+            json={"card_id": cc_id, "intent_id": i1},
+        )
+        assert r_nocvv.status == 403
+
+        r_okcvv = await client.post(
+            "/v1/cards/tokenize-saved",
+            cookies=cookies,
+            json={"card_id": cc_id, "intent_id": i1, "cvv": cc_cvv},
+        )
+        assert r_okcvv.status == 200
+        tok1 = (await r_okcvv.json())["card_token"]
+        r_pay1 = await client.post(f"/v1/payment-intents/{i1}/pay", json={"card_token": tok1})
+        assert r_pay1.status == 200
+
+        # 5. Switch user preference to 'auto' (1-click instant) -> over-credit-limit charge (30_000 more > 50_000) is DECLINED!
+        r_pref_auto = await client.patch(
+            "/v1/me/preferences",
+            cookies=cookies,
+            json={"checkout_security_mode": "auto", "apply_to_all_cards": True},
+        )
+        assert r_pref_auto.status == 200
+
+        r_i2 = await client.post(
+            "/v1/payment-intents",
+            json={"merchant_name": "Shop", "amount_cents": 25_000, "destination": "DRB:SHOP"},
+        )
+        i2 = (await r_i2.json())["intent"]["intent_id"]
+        r_over = await client.post(
+            "/v1/cards/tokenize-saved",
+            cookies=cookies,
+            json={"card_id": cc_id, "intent_id": i2},
+        )
+        assert r_over.status == 403  # Exceeds 50_000 credit limit (30_000 already used)
+
+        # Repay 20_000 -> balance becomes 10_000 -> 1-click auto checkout for 25_000 succeeds!
+        r_rep = await client.post(f"/v1/cards/{cc_id}/repay", json={"amount_cents": 20_000})
+        assert r_rep.status == 200
+        assert (await r_rep.json())["card"]["balance_used_cents"] == 10_000
+
+        r_stmt = await client.get(f"/v1/cards/{cc_id}/statement")
+        assert r_stmt.status == 200
+        stmt = (await r_stmt.json())["statement"]
+        assert stmt["card"]["available_credit_cents"] == 40_000
+
+        r_auto_ok = await client.post(
+            "/v1/cards/tokenize-saved",
+            cookies=cookies,
+            json={"card_id": cc_id, "intent_id": i2},
+        )
+        assert r_auto_ok.status == 200
+        assert (await r_auto_ok.json())["status"] == "tokenized"
+
+        # 6. Enroll TOTP Authenticator 2FA, switch saved-card mode to '2fa', verify TOTP & anti-replay!
+        r_totp_en = await client.post(
+            "/v1/2fa/totp/enroll",
+            cookies=cookies,
+            json={"account_label": "EmmDubz"},
+        )
+        assert r_totp_en.status == 200
+        t_data = await r_totp_en.json()
+        secret = t_data["secret"]
+        assert "<svg" in t_data["qr_svg"]
+
+        live_code = totp_code(secret)
+        r_totp_cf = await client.post(
+            "/v1/2fa/totp/confirm",
+            cookies=cookies,
+            json={"code": live_code},
+        )
+        assert r_totp_cf.status == 200
+
+        await client.patch(
+            "/v1/me/preferences",
+            cookies=cookies,
+            json={"checkout_security_mode": "2fa", "apply_to_all_cards": True},
+        )
+        r_i3 = await client.post(
+            "/v1/payment-intents",
+            json={"merchant_name": "Shop", "amount_cents": 5_000, "destination": "DRB:SHOP"},
+        )
+        i3 = (await r_i3.json())["intent"]["intent_id"]
+        r_2fa = await client.post(
+            "/v1/cards/tokenize-saved",
+            cookies=cookies,
+            json={"card_id": cc_id, "intent_id": i3},
+        )
+        assert r_2fa.status == 200
+        chl = await r_2fa.json()
+        assert chl["status"] == "challenge_required"
+        assert chl["totp_enrolled"] is True
+
+        # Replaying the exact same TOTP code used at confirm time is rejected (anti-replay)!
+        r_replay = await client.post(
+            f"/v1/cards/challenges/{chl['challenge_id']}/verify",
+            json={"otp_code": live_code},
+        )
+        assert r_replay.status == 403
+
+        # Next 30s window code (or backup OTP) succeeds!
+        r_good = await client.post(
+            f"/v1/cards/challenges/{chl['challenge_id']}/verify",
+            json={"otp_code": chl["approval_code_preview"]},
+        )
+        assert r_good.status == 200
+        assert (await r_good.json())["card_token"].startswith("ctok_")
+
+
+async def test_mandates_escrow_splits_ingame_rb_and_exports(tmp_path):
+    app = create_app(db_path=tmp_path / "suite.db", enable_scheduler=False)
+    async with TestClient(TestServer(app)) as client:
+        # 1. Mandates (Direct Debit / Subscriptions)
+        r_m = await client.post(
+            "/v1/mandates",
+            json={
+                "merchant_name": "Redmont Cloud",
+                "destination": "DRB:CLOUD",
+                "payer_bank": "DRB",
+                "payer_account": "DRB-MDBZ",
+                "max_amount_cents": 10_000,
+                "period_cap_cents": 15_000,
+                "period": "monthly",
+            },
+        )
+        assert r_m.status == 200
+        mid = (await r_m.json())["mandate"]["mandate_id"]
+
+        # Charging before approval -> 403
+        r_m_pre = await client.post(f"/v1/mandates/{mid}/charge", json={"amount_cents": 5_000})
+        assert r_m_pre.status == 403
+
+        # Approve -> charge succeeds & idempotent -> over period cap blocked -> 1-click revoke blocks future
+        assert (await client.post(f"/v1/mandates/{mid}/approve", json={})).status == 200
+        r_mc1 = await client.post(
+            f"/v1/mandates/{mid}/charge",
+            headers={"Idempotency-Key": "m_chg_1"},
+            json={"amount_cents": 10_000},
+        )
+        assert r_mc1.status == 200
+        c1_id = (await r_mc1.json())["charge"]["charge_id"]
+        r_mc1_dup = await client.post(
+            f"/v1/mandates/{mid}/charge",
+            headers={"Idempotency-Key": "m_chg_1"},
+            json={"amount_cents": 10_000},
+        )
+        assert (await r_mc1_dup.json())["charge"]["charge_id"] == c1_id
+
+        # Charge over max_amount_cents (11_000 > 10_000) -> 403
+        r_m_cap = await client.post(f"/v1/mandates/{mid}/charge", json={"amount_cents": 11_000})
+        assert r_m_cap.status == 403
+
+        # Revoke -> further charges blocked
+        assert (await client.post(f"/v1/mandates/{mid}/revoke", json={})).status == 200
+        assert (await client.post(f"/v1/mandates/{mid}/charge", json={"amount_cents": 1_000})).status == 403
+
+        # 2. Escrow lifecycle (OPEN -> FUNDED -> RELEASED, and DISPUTED -> REFUNDED)
+        r_e1 = await client.post(
+            "/v1/escrows",
+            json={"buyer": "DRB:BUYER", "seller": "VDRB:SELLER", "amount_cents": 50_000, "description": "Plot c-001"},
+        )
+        assert r_e1.status == 200
+        ec1 = (await r_e1.json())["escrow"]["escrow_code"]
+        assert ec1.startswith("E-")
+        assert (await client.post(f"/v1/escrows/{ec1}/fund", json={})).status == 200
+        r_rel = await client.post(f"/v1/escrows/{ec1}/release", json={})
+        assert r_rel.status == 200
+        assert (await r_rel.json())["escrow"]["status"] == "RELEASED"
+
+        r_e2 = await client.post(
+            "/v1/escrows",
+            json={"buyer": "DRB:BUYER", "seller": "VDRB:SELLER", "amount_cents": 20_000, "description": "Build"},
+        )
+        ec2 = (await r_e2.json())["escrow"]["escrow_code"]
+        await client.post(f"/v1/escrows/{ec2}/fund", json={})
+        assert (await client.post(f"/v1/escrows/{ec2}/dispute", json={"reason": "Incomplete"})).status == 200
+        r_ref = await client.post(f"/v1/escrows/{ec2}/refund", json={})
+        assert r_ref.status == 200
+        assert (await r_ref.json())["escrow"]["status"] == "REFUNDED"
+
+        # 3. Pay Code Split-Settlement + In-Game "RB" Firm Deposit Bridge
+        r_pc = await client.post(
+            "/v1/pay-codes",
+            json={
+                "payee_name": "Marketplace Seller",
+                "destination": "DRB:SELLER",
+                "amount_cents": 10_000,
+                "splits": [
+                    {"destination": "DRB:SELLER", "percent_bps": 9000, "label": "Seller"},
+                    {"destination": "DRB:PLATFORM", "percent_bps": 1000, "label": "Platform Fee"},
+                ],
+            },
+        )
+        assert r_pc.status == 200
+        code = (await r_pc.json())["pay_code"]["code"]
+
+        # Underpayment rejected with 422
+        r_under = await client.post(
+            "/v1/ingame/deposit",
+            json={"dc_txn_id": "dc_tx_under", "received_firm": "RB", "sender": "Player1", "amount_cents": 5_000, "memo": code},
+        )
+        assert r_under.status == 422
+
+        # Exact payment to firm "RB" settles pay code with 90/10 split & is idempotent on dc_txn_id
+        r_dep = await client.post(
+            "/v1/ingame/deposit",
+            json={"dc_txn_id": "dc_tx_001", "received_firm": "RB", "sender": "Player1", "amount_cents": 10_000, "memo": f"pay {code}"},
+        )
+        assert r_dep.status == 200
+        dep = (await r_dep.json())["deposit"]
+        assert dep["settled_type"] == "pay_code"
+        assert sum(r["amount_cents"] for r in dep["routed_transfers"]) == 10_000
+        assert len(dep["routed_transfers"]) == 2
+
+        r_dep_dup = await client.post(
+            "/v1/ingame/deposit",
+            json={"dc_txn_id": "dc_tx_001", "received_firm": "RB", "sender": "Player1", "amount_cents": 10_000, "memo": code},
+        )
+        assert r_dep_dup.status == 200
+        assert (await r_dep_dup.json())["idempotent_replay"] is True
+
+        # 4. CSV & JSON Statement Export + /embed.js
+        r_csv = await client.get("/v1/statements/export?format=csv&category=all")
+        assert r_csv.status == 200
+        assert "text/csv" in r_csv.headers["Content-Type"]
+        assert "timestamp,category,reference" in await r_csv.text()
+
+        r_json = await client.get("/v1/statements/export?format=json&category=all")
+        assert r_json.status == 200
+        assert (await r_json.json())["count"] >= 3
+
+        r_emb = await client.get("/embed.js")
+        assert r_emb.status == 200
+        assert "RBInterbank" in await r_emb.text()
+
+
+

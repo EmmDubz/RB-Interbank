@@ -24,6 +24,7 @@ from rb_interbank.addressing import (
     normalize_pay_code,
     sanitize_memo,
 )
+from rb_interbank.totp import build_otpauth_uri, generate_totp_secret, render_qr_svg, verify_totp
 
 INTERVAL_DELTAS: dict[str, timedelta] = {
     "hourly": timedelta(hours=1),
@@ -377,6 +378,103 @@ class InterbankStore:
                     tx_ref TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS card_repayments (
+                    repayment_id TEXT PRIMARY KEY,
+                    card_id TEXT NOT NULL,
+                    amount_cents INTEGER NOT NULL,
+                    balance_after_cents INTEGER NOT NULL,
+                    source_account TEXT NOT NULL DEFAULT '',
+                    tx_ref TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS card_designs (
+                    design_id TEXT PRIMARY KEY,
+                    bank_code TEXT NOT NULL,
+                    design_name TEXT NOT NULL,
+                    image_filename TEXT NOT NULL DEFAULT '',
+                    bank_logo_url TEXT NOT NULL DEFAULT '',
+                    chip_style TEXT NOT NULL DEFAULT 'silver',
+                    text_theme TEXT NOT NULL DEFAULT 'light',
+                    bg_color TEXT NOT NULL DEFAULT '#16325C',
+                    accent_color TEXT NOT NULL DEFAULT '#0E1E38',
+                    border_color TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS totp_credentials (
+                    owner_discord_id TEXT PRIMARY KEY,
+                    account_label TEXT NOT NULL DEFAULT '',
+                    secret TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    last_used_step INTEGER NOT NULL DEFAULT -1,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    enabled_at TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS user_preferences (
+                    owner_discord_id TEXT PRIMARY KEY,
+                    checkout_security_mode TEXT NOT NULL DEFAULT 'cvv',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mandates (
+                    mandate_id TEXT PRIMARY KEY,
+                    merchant_name TEXT NOT NULL,
+                    destination_rail TEXT NOT NULL,
+                    destination_address TEXT NOT NULL,
+                    payer_bank TEXT NOT NULL,
+                    payer_account TEXT NOT NULL,
+                    payer_discord_id TEXT NOT NULL DEFAULT '',
+                    max_amount_cents INTEGER NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'RMD',
+                    interval TEXT NOT NULL DEFAULT 'monthly',
+                    description TEXT NOT NULL DEFAULT '',
+                    webhook_url TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL',
+                    charges_count INTEGER NOT NULL DEFAULT 0,
+                    total_charged_cents INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    approved_at TEXT NOT NULL DEFAULT '',
+                    revoked_at TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS mandate_charges (
+                    charge_id TEXT PRIMARY KEY,
+                    mandate_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL DEFAULT '',
+                    amount_cents INTEGER NOT NULL,
+                    memo TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL,
+                    tx_ref TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS escrows (
+                    escrow_id TEXT PRIMARY KEY,
+                    escrow_code TEXT UNIQUE NOT NULL,
+                    title TEXT NOT NULL,
+                    buyer_account TEXT NOT NULL DEFAULT '',
+                    seller_name TEXT NOT NULL,
+                    seller_rail TEXT NOT NULL,
+                    seller_address TEXT NOT NULL,
+                    arbitrator TEXT NOT NULL DEFAULT '',
+                    amount_cents INTEGER NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'RMD',
+                    memo TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'OPEN',
+                    funded_tx_ref TEXT NOT NULL DEFAULT '',
+                    settled_tx_ref TEXT NOT NULL DEFAULT '',
+                    dispute_reason TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS ingame_deposits (
+                    dc_txn_id TEXT PRIMARY KEY,
+                    received_firm TEXT NOT NULL DEFAULT 'RB',
+                    sender TEXT NOT NULL,
+                    amount_cents INTEGER NOT NULL,
+                    memo TEXT NOT NULL DEFAULT '',
+                    settled_type TEXT NOT NULL,
+                    settled_ref TEXT NOT NULL,
+                    routing_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             # Upgrade older databases cleanly if columns were missing
@@ -390,14 +488,25 @@ class InterbankStore:
             self._ensure_column(conn, "handles", "tos_accepted_at", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "payment_intents", "payment_method", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "payment_intents", "card_last4", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "payment_intents", "splits_json", "TEXT NOT NULL DEFAULT '[]'")
+            self._ensure_column(conn, "pay_codes", "splits_json", "TEXT NOT NULL DEFAULT '[]'")
             self._ensure_column(conn, "enrolled_banks", "allow_self_service_cards", "INTEGER NOT NULL DEFAULT 1")
             self._ensure_column(conn, "enrolled_banks", "max_self_service_cards", "INTEGER NOT NULL DEFAULT 5")
             self._ensure_column(conn, "enrolled_banks", "self_service_per_tx_limit_cents", "INTEGER NOT NULL DEFAULT 100000")
             self._ensure_column(conn, "enrolled_banks", "self_service_daily_limit_cents", "INTEGER NOT NULL DEFAULT 500000")
             self._ensure_column(conn, "enrolled_banks", "default_twofa_mode", "TEXT NOT NULL DEFAULT 'above_threshold'")
+            self._ensure_column(conn, "enrolled_banks", "bank_logo_url", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "enrolled_banks", "default_card_design_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "cards", "owner_discord_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "cards", "twofa_mode", "TEXT NOT NULL DEFAULT 'above_threshold'")
             self._ensure_column(conn, "cards", "issued_via", "TEXT NOT NULL DEFAULT 'bank'")
+            self._ensure_column(conn, "cards", "card_type", "TEXT NOT NULL DEFAULT 'debit'")
+            self._ensure_column(conn, "cards", "credit_limit_cents", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "cards", "balance_used_cents", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "cards", "apr_bps", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(conn, "cards", "billing_cycle_day", "INTEGER NOT NULL DEFAULT 1")
+            self._ensure_column(conn, "cards", "card_design_id", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "cards", "quick_pay_mode", "TEXT NOT NULL DEFAULT 'default'")
             self._ensure_column(conn, "card_challenges", "bank_code", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "card_challenges", "owner_discord_id", "TEXT NOT NULL DEFAULT ''")
             self._ensure_column(conn, "card_challenges", "card_last4", "TEXT NOT NULL DEFAULT ''")
@@ -756,6 +865,58 @@ class InterbankStore:
     # Hosted Payment Intents (Checkout)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def compute_splits(amount_cents: int, splits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """
+        Compute exact cent-level split allocations for an incoming payment.
+        Each split item specifies `destination`, optional `label`, and either `percent_bps` (sum == 10000)
+        or `amount_cents` (sum == total amount_cents).
+        """
+        if not splits:
+            return []
+        has_bps = any("percent_bps" in s and s["percent_bps"] is not None for s in splits)
+        out: list[dict[str, Any]] = []
+        if has_bps:
+            total_bps = sum(int(s.get("percent_bps") or 0) for s in splits)
+            if total_bps != 10_000:
+                raise ValueError(f"Split percent_bps must sum to 10000 (100%), got {total_bps}")
+            allocated = 0
+            for idx, s in enumerate(splits):
+                bps = int(s.get("percent_bps") or 0)
+                if bps <= 0:
+                    raise ValueError("Every split percent_bps must be positive")
+                part = (amount_cents * bps) // 10_000
+                allocated += part
+                out.append(
+                    {
+                        "destination": str(s.get("destination") or "").strip(),
+                        "label": str(s.get("label") or s.get("destination") or "").strip(),
+                        "percent_bps": bps,
+                        "amount_cents": part,
+                    }
+                )
+            # Assign any integer rounding remainder to the first split so zero cents are lost
+            rem = amount_cents - allocated
+            if rem > 0 and out:
+                out[0]["amount_cents"] += rem
+            return out
+
+        total_fixed = sum(int(s.get("amount_cents") or 0) for s in splits)
+        if total_fixed != amount_cents:
+            raise ValueError(f"Fixed split amounts ({total_fixed}) must equal payment amount ({amount_cents})")
+        for s in splits:
+            amt = int(s.get("amount_cents") or 0)
+            if amt <= 0:
+                raise ValueError("Every split amount_cents must be positive")
+            out.append(
+                {
+                    "destination": str(s.get("destination") or "").strip(),
+                    "label": str(s.get("label") or s.get("destination") or "").strip(),
+                    "amount_cents": amt,
+                }
+            )
+        return out
+
     def create_payment_intent(
         self,
         *,
@@ -766,9 +927,11 @@ class InterbankStore:
         memo: str = "",
         webhook_url: str = "",
         currency: str = "RMD",
+        splits: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if amount_cents <= 0:
             raise ValueError("amount_cents must be positive")
+        computed_splits = self.compute_splits(int(amount_cents), splits or [])
         intent_id = f"pi_{secrets.token_hex(8)}"
         now = _now_iso()
         with self._connect() as conn:
@@ -777,8 +940,8 @@ class InterbankStore:
                 INSERT INTO payment_intents (
                     intent_id, merchant_name, amount_cents, currency,
                     destination_rail, destination_address, memo, webhook_url,
-                    status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
+                    splits_json, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
                 """,
                 (
                     intent_id,
@@ -789,6 +952,7 @@ class InterbankStore:
                     destination_address.strip(),
                     sanitize_memo(memo),
                     webhook_url.strip(),
+                    json.dumps(computed_splits),
                     now,
                 ),
             )
@@ -799,14 +963,23 @@ class InterbankStore:
             row = conn.execute(
                 "SELECT * FROM payment_intents WHERE intent_id = ?", (intent_id.strip(),)
             ).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        d = dict(row)
+        d["splits"] = json.loads(d.pop("splits_json", "[]") or "[]")
+        return d
 
     def list_payment_intents(self, limit: int = 30) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM payment_intents ORDER BY created_at DESC LIMIT ?", (limit,)
             ).fetchall()
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["splits"] = json.loads(d.pop("splits_json", "[]") or "[]")
+            out.append(d)
+        return out
 
     def mark_intent_paid(
         self,
@@ -855,9 +1028,11 @@ class InterbankStore:
         expires_in_minutes: int | None = None,
         webhook_url: str = "",
         prefix: str = "X",
+        splits: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if amount_cents <= 0:
             raise ValueError("amount_cents must be positive")
+        computed_splits = self.compute_splits(int(amount_cents), splits or [])
         now = _now_dt()
         expires_at = (
             _iso(now + timedelta(minutes=int(expires_in_minutes)))
@@ -880,8 +1055,8 @@ class InterbankStore:
                 INSERT INTO pay_codes (
                     code, payee_name, payee_type, payee_avatar_url,
                     destination_rail, destination_address, amount_cents, currency,
-                    memo, reusable, status, webhook_url, expires_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)
+                    memo, reusable, status, webhook_url, splits_json, expires_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)
                 """,
                 (
                     code,
@@ -895,6 +1070,7 @@ class InterbankStore:
                     sanitize_memo(memo),
                     1 if reusable else 0,
                     webhook_url.strip(),
+                    json.dumps(computed_splits),
                     expires_at,
                     _iso(now),
                 ),
@@ -916,6 +1092,7 @@ class InterbankStore:
                     conn.execute("UPDATE pay_codes SET status = 'EXPIRED' WHERE code = ?", (code,))
                     rec["status"] = "EXPIRED"
         rec["reusable"] = bool(rec["reusable"])
+        rec["splits"] = json.loads(rec.pop("splits_json", "[]") or "[]")
         return rec
 
     @staticmethod
@@ -1473,6 +1650,8 @@ class InterbankStore:
             "self_service_per_tx_limit_cents": int(row.get("self_service_per_tx_limit_cents", 100_000)),
             "self_service_daily_limit_cents": int(row.get("self_service_daily_limit_cents", 500_000)),
             "default_twofa_mode": row.get("default_twofa_mode") or "above_threshold",
+            "bank_logo_url": row.get("bank_logo_url") or "",
+            "default_card_design_id": row.get("default_card_design_id") or "",
             "status": row["status"],
             "created_at": row["created_at"],
         }
@@ -1631,12 +1810,22 @@ class InterbankStore:
 
     @staticmethod
     def _public_card_row(row: dict[str, Any]) -> dict[str, Any]:
+        ctype = (row.get("card_type") or "debit").lower()
+        climit = int(row.get("credit_limit_cents") or 0)
+        bused = int(row.get("balance_used_cents") or 0)
         return {
             "card_id": row["card_id"],
             "bank_code": row["bank_code"],
             "account_id": row["account_id"],
             "cardholder_name": row["cardholder_name"],
             "owner_discord_id": row.get("owner_discord_id") or "",
+            "card_type": ctype,
+            "credit_limit_cents": climit,
+            "balance_used_cents": bused,
+            "available_credit_cents": max(0, climit - bused) if ctype == "credit" else 0,
+            "apr_bps": int(row.get("apr_bps") or 0),
+            "billing_cycle_day": int(row.get("billing_cycle_day") or 1),
+            "card_design_id": row.get("card_design_id") or "",
             "bin_prefix": row["bin_prefix"],
             "last4": row["last4"],
             "masked_pan": f"{row['bin_prefix']} •••• {row['last4']}",
@@ -1648,6 +1837,7 @@ class InterbankStore:
             "daily_limit_cents": int(row["daily_limit_cents"]),
             "require_3ds_above_cents": int(row["require_3ds_above_cents"]),
             "twofa_mode": row.get("twofa_mode") or "above_threshold",
+            "quick_pay_mode": row.get("quick_pay_mode") or "default",
             "merchant_lock": row["merchant_lock"],
             "single_use": bool(row["single_use"]),
             "issued_via": row.get("issued_via") or "bank",
@@ -1663,6 +1853,11 @@ class InterbankStore:
         account_id: str,
         cardholder_name: str,
         owner_discord_id: str = "",
+        card_type: str = "debit",
+        credit_limit_cents: int = 0,
+        apr_bps: int = 0,
+        billing_cycle_day: int = 1,
+        card_design_id: str = "",
         per_tx_limit_cents: int = 100_000,
         daily_limit_cents: int = 500_000,
         require_3ds_above_cents: int = 50_000,
@@ -1677,6 +1872,12 @@ class InterbankStore:
             raise ValueError(f"Bank '{bank_code}' is not enrolled or inactive")
         if not account_id.strip():
             raise ValueError("account_id is required")
+        ctype = (card_type or "debit").strip().lower()
+        if ctype not in {"debit", "credit"}:
+            raise ValueError("card_type must be 'debit' or 'credit'")
+        climit = int(credit_limit_cents or 0)
+        if ctype == "credit" and climit <= 0:
+            climit = max(100_000, int(daily_limit_cents or 500_000))
         tmode = self._normalize_twofa_mode(twofa_mode, default=bank["default_twofa_mode"])
         now = _now_dt()
         exp_dt = now + timedelta(days=30 * max(1, min(60, int(expiry_months))))
@@ -1686,6 +1887,7 @@ class InterbankStore:
         cvv = generate_cvv()
         cvv_salt = secrets.token_hex(16)
         cvv_hash = _hash_secret(cvv, cvv_salt)
+        chosen_design = card_design_id.strip() or bank.get("default_card_design_id", "")
 
         with self._connect() as conn:
             pan = ""
@@ -1703,12 +1905,13 @@ class InterbankStore:
                 """
                 INSERT INTO cards (
                     card_id, bank_code, account_id, cardholder_name, owner_discord_id,
+                    card_type, credit_limit_cents, balance_used_cents, apr_bps, billing_cycle_day, card_design_id,
                     bin_prefix, last4, pan_hmac, cvv_salt, cvv_hash,
                     expiry_month, expiry_year, status,
                     per_tx_limit_cents, daily_limit_cents, require_3ds_above_cents,
                     twofa_mode, merchant_lock, single_use, issued_via, failed_attempts,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
                 (
                     card_id,
@@ -1716,6 +1919,11 @@ class InterbankStore:
                     account_id.strip().upper(),
                     cardholder_name.strip() or account_id.strip().upper(),
                     owner_discord_id.strip(),
+                    ctype,
+                    climit,
+                    max(0, int(apr_bps or 0)),
+                    max(1, min(28, int(billing_cycle_day or 1))),
+                    chosen_design,
                     bank["bin_prefix"],
                     pan[-4:],
                     pan_hmac,
@@ -1843,6 +2051,7 @@ class InterbankStore:
         daily_limit_cents: int | None = None,
         require_3ds_above_cents: int | None = None,
         twofa_mode: str | None = None,
+        quick_pay_mode: str | None = None,
         merchant_lock: str | None = None,
         rotate_cvv: bool = False,
         verify_owner_discord_id: str | None = None,
@@ -1874,6 +2083,11 @@ class InterbankStore:
                 if twofa_mode is not None
                 else (cur.get("twofa_mode") or "above_threshold")
             )
+            new_quick_pay = (
+                self._normalize_quick_pay_mode(quick_pay_mode, allow_default=True)
+                if quick_pay_mode is not None
+                else (cur.get("quick_pay_mode") or "default")
+            )
             new_lock = merchant_lock.strip() if merchant_lock is not None else cur["merchant_lock"]
             cvv_salt = cur["cvv_salt"]
             cvv_hash = cur["cvv_hash"]
@@ -1886,7 +2100,7 @@ class InterbankStore:
                 """
                 UPDATE cards
                 SET status = ?, per_tx_limit_cents = ?, daily_limit_cents = ?,
-                    require_3ds_above_cents = ?, twofa_mode = ?, merchant_lock = ?,
+                    require_3ds_above_cents = ?, twofa_mode = ?, quick_pay_mode = ?, merchant_lock = ?,
                     cvv_salt = ?, cvv_hash = ?,
                     failed_attempts = CASE WHEN ? THEN 0 ELSE failed_attempts END,
                     updated_at = ?
@@ -1898,6 +2112,7 @@ class InterbankStore:
                     max(100, new_daily),
                     max(0, new_3ds),
                     new_twofa,
+                    new_quick_pay,
                     new_lock,
                     cvv_salt,
                     cvv_hash,
@@ -1978,6 +2193,285 @@ class InterbankStore:
             (token, card_id, merchant_id, merchant_name, intent_id, int(amount_cents), exp, _iso(now)),
         )
         return {"token": token, "expires_at": exp}
+
+    @staticmethod
+    def _normalize_quick_pay_mode(mode: str | None, *, allow_default: bool = False) -> str:
+        val = (mode or ("default" if allow_default else "cvv")).strip().lower()
+        allowed = {"auto", "cvv", "2fa", "cvv_and_2fa"}
+        if allow_default:
+            allowed.add("default")
+        if val not in allowed:
+            raise ValueError(f"quick_pay_mode must be one of: {', '.join(sorted(allowed))}")
+        return val
+
+    def get_user_checkout_pref(self, owner_discord_id: str) -> dict[str, Any]:
+        uid = (owner_discord_id or "").strip()
+        if not uid:
+            return {"owner_discord_id": "", "checkout_security_mode": "cvv"}
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM user_preferences WHERE owner_discord_id = ?", (uid,)
+            ).fetchone()
+        if not row:
+            return {"owner_discord_id": uid, "checkout_security_mode": "cvv"}
+        return {
+            "owner_discord_id": uid,
+            "checkout_security_mode": str(row["checkout_security_mode"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def set_user_checkout_pref(
+        self, owner_discord_id: str, checkout_security_mode: str, *, apply_to_all_cards: bool = False
+    ) -> dict[str, Any]:
+        uid = (owner_discord_id or "").strip()
+        if not uid:
+            raise ValueError("owner_discord_id is required")
+        mode = self._normalize_quick_pay_mode(checkout_security_mode, allow_default=False)
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_preferences (owner_discord_id, checkout_security_mode, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(owner_discord_id) DO UPDATE SET
+                    checkout_security_mode = excluded.checkout_security_mode,
+                    updated_at = excluded.updated_at
+                """,
+                (uid, mode, now),
+            )
+            if apply_to_all_cards:
+                conn.execute(
+                    "UPDATE cards SET quick_pay_mode = 'default', updated_at = ? WHERE owner_discord_id = ?",
+                    (now, uid),
+                )
+        return {"owner_discord_id": uid, "checkout_security_mode": mode, "updated_at": now}
+
+    def _resolve_card_design_in_conn(self, conn: sqlite3.Connection, card: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
+        bank_row = conn.execute(
+            "SELECT bank_name, webhook_url, bank_logo_url, default_card_design_id FROM enrolled_banks WHERE bank_code = ?",
+            (card["bank_code"],),
+        ).fetchone()
+        bank_name = str(bank_row["bank_name"]) if bank_row else card["bank_code"]
+        bank_wh = str(bank_row["webhook_url"]) if bank_row else ""
+        design_id = (card.get("card_design_id") or "") or (str(bank_row["default_card_design_id"]) if bank_row else "")
+        design_row = (
+            conn.execute("SELECT * FROM card_designs WHERE design_id = ?", (design_id,)).fetchone()
+            if design_id
+            else None
+        )
+        design_info = self._public_design_row(dict(design_row)) if design_row else {
+            "bank_code": card["bank_code"],
+            "bank_logo_url": str(bank_row["bank_logo_url"]) if bank_row else "",
+            "chip_style": "silver",
+            "text_theme": "light",
+            "bg_color": "#16325C",
+            "accent_color": "#0E1E38",
+            "image_url": "",
+        }
+        return bank_name, bank_wh, design_info
+
+    def list_saved_cards_for_user(self, owner_discord_id: str, *, active_only: bool = True) -> list[dict[str, Any]]:
+        uid = (owner_discord_id or "").strip()
+        if not uid:
+            return []
+        default_mode = self.get_user_checkout_pref(uid)["checkout_security_mode"]
+        with self._connect() as conn:
+            sql = "SELECT * FROM cards WHERE owner_discord_id = ?"
+            if active_only:
+                sql += " AND status = 'ACTIVE'"
+            sql += " ORDER BY created_at DESC LIMIT 30"
+            rows = conn.execute(sql, (uid,)).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                raw = dict(r)
+                pub = self._public_card_row(raw)
+                bank_name, _, design_info = self._resolve_card_design_in_conn(conn, raw)
+                card_mode = raw.get("quick_pay_mode") or "default"
+                pub["effective_quick_pay_mode"] = default_mode if card_mode == "default" else card_mode
+                pub["bank_name"] = bank_name
+                pub["card_design"] = design_info
+                out.append(pub)
+        return out
+
+    def authorize_saved_card_and_tokenize(
+        self,
+        *,
+        owner_discord_id: str,
+        card_id: str,
+        merchant_id: str,
+        merchant_name: str,
+        amount_cents: int,
+        intent_id: str = "",
+        cvv: str = "",
+    ) -> dict[str, Any]:
+        """
+        Authorize a saved RB Card for an authenticated Discord user inside hosted checkout,
+        respecting their configured security mode (`auto`, `cvv`, `2fa`, `cvv_and_2fa`).
+        """
+        uid = (owner_discord_id or "").strip()
+        if not uid:
+            raise PermissionError("Discord sign-in required for saved card checkout")
+        if amount_cents <= 0:
+            raise ValueError("amount_cents must be positive")
+        default_mode = self.get_user_checkout_pref(uid)["checkout_security_mode"]
+        now = _now_dt()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM cards WHERE card_id = ? AND owner_discord_id = ?",
+                (card_id.strip(), uid),
+            ).fetchone()
+            if not row:
+                raise PermissionError("Saved card not found for this Discord account")
+            card = dict(row)
+            if card["status"] != "ACTIVE":
+                self._record_auth_event(
+                    conn, card_id=card["card_id"], bank_code=card["bank_code"], card_last4=card["last4"],
+                    merchant_id=merchant_id, merchant_name=merchant_name, amount_cents=amount_cents,
+                    status="DECLINED", decline_reason=f"CARD_{card['status']}",
+                )
+                conn.commit()
+                raise PermissionError(f"Card is {card['status'].lower()}")
+            if (int(card["expiry_year"]), int(card["expiry_month"])) < (now.year, now.month):
+                raise PermissionError("Card has expired")
+
+            card_mode = card.get("quick_pay_mode") or "default"
+            eff_mode = default_mode if card_mode == "default" else card_mode
+
+            # Step 1: CVV verification when required by user's security preference
+            if eff_mode in {"cvv", "cvv_and_2fa"}:
+                cvv_clean = (cvv or "").strip()
+                if not cvv_clean:
+                    raise PermissionError("CVV is required by your card security settings")
+                if not hmac.compare_digest(_hash_secret(cvv_clean, card["cvv_salt"]), card["cvv_hash"]):
+                    fails = int(card["failed_attempts"]) + 1
+                    new_status = "FROZEN" if fails >= MAX_CARD_FAILED_ATTEMPTS else card["status"]
+                    conn.execute(
+                        "UPDATE cards SET failed_attempts = ?, status = ?, updated_at = ? WHERE card_id = ?",
+                        (fails, new_status, _iso(now), card["card_id"]),
+                    )
+                    self._record_auth_event(
+                        conn, card_id=card["card_id"], bank_code=card["bank_code"], card_last4=card["last4"],
+                        merchant_id=merchant_id, merchant_name=merchant_name, amount_cents=amount_cents,
+                        status="DECLINED",
+                        decline_reason="SKIMMING_LOCKOUT" if new_status == "FROZEN" else "INVALID_CVV",
+                    )
+                    conn.commit()
+                    if new_status == "FROZEN":
+                        raise PermissionError("Card automatically frozen after repeated invalid CVV attempts")
+                    raise PermissionError("Invalid CVV")
+
+            # Reset failure counter on valid saved-card auth
+            if int(card["failed_attempts"]) > 0:
+                conn.execute("UPDATE cards SET failed_attempts = 0 WHERE card_id = ?", (card["card_id"],))
+
+            # Merchant lock check
+            lock = (card["merchant_lock"] or "").strip()
+            if lock and lock.upper() != "AUTO" and lock.lower() != merchant_name.strip().lower():
+                self._record_auth_event(
+                    conn, card_id=card["card_id"], bank_code=card["bank_code"], card_last4=card["last4"],
+                    merchant_id=merchant_id, merchant_name=merchant_name, amount_cents=amount_cents,
+                    status="DECLINED", decline_reason="MERCHANT_LOCK_MISMATCH",
+                )
+                conn.commit()
+                raise PermissionError(f"Card is merchant-locked to '{lock}'")
+
+            # Spend & credit limits
+            if amount_cents > int(card["per_tx_limit_cents"]):
+                self._record_auth_event(
+                    conn, card_id=card["card_id"], bank_code=card["bank_code"], card_last4=card["last4"],
+                    merchant_id=merchant_id, merchant_name=merchant_name, amount_cents=amount_cents,
+                    status="DECLINED", decline_reason="PER_TX_LIMIT_EXCEEDED",
+                )
+                conn.commit()
+                raise PermissionError("Amount exceeds card per-transaction limit")
+
+            if self._daily_spend_cents(conn, card["card_id"]) + amount_cents > int(card["daily_limit_cents"]):
+                self._record_auth_event(
+                    conn, card_id=card["card_id"], bank_code=card["bank_code"], card_last4=card["last4"],
+                    merchant_id=merchant_id, merchant_name=merchant_name, amount_cents=amount_cents,
+                    status="DECLINED", decline_reason="DAILY_LIMIT_EXCEEDED",
+                )
+                conn.commit()
+                raise PermissionError("Amount exceeds card daily spend limit")
+
+            if (card.get("card_type") or "debit") == "credit":
+                climit = int(card.get("credit_limit_cents") or 0)
+                cused = int(card.get("balance_used_cents") or 0)
+                if climit > 0 and cused + amount_cents > climit:
+                    self._record_auth_event(
+                        conn, card_id=card["card_id"], bank_code=card["bank_code"], card_last4=card["last4"],
+                        merchant_id=merchant_id, merchant_name=merchant_name, amount_cents=amount_cents,
+                        status="DECLINED", decline_reason="CREDIT_LIMIT_EXCEEDED",
+                    )
+                    conn.commit()
+                    raise PermissionError("Amount exceeds credit card available credit limit")
+
+            bank_name, bank_wh, design_info = self._resolve_card_design_in_conn(conn, card)
+            totp_row = conn.execute(
+                "SELECT enabled FROM totp_credentials WHERE owner_discord_id = ? AND enabled = 1",
+                (uid,),
+            ).fetchone()
+            totp_enrolled = bool(totp_row)
+
+            # Step 2: 2FA when required by user's quick-pay preference
+            if eff_mode in {"2fa", "cvv_and_2fa"}:
+                challenge_id = f"chl_{secrets.token_hex(8)}"
+                otp = f"{secrets.randbelow(1_000_000):06d}"
+                otp_salt = secrets.token_hex(12)
+                otp_hash = _hash_secret(otp, otp_salt)
+                exp = _iso(now + timedelta(seconds=CHALLENGE_TTL_SECONDS))
+                conn.execute(
+                    """
+                    INSERT INTO card_challenges (
+                        challenge_id, card_id, bank_code, owner_discord_id, card_last4,
+                        merchant_id, merchant_name, intent_id, amount_cents, channel,
+                        otp_salt, otp_hash, attempts, status, expires_at, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'discord_dm', ?, ?, 0, 'PENDING', ?, ?)
+                    """,
+                    (
+                        challenge_id, card["card_id"], card["bank_code"], uid, card["last4"],
+                        merchant_id, merchant_name, intent_id, int(amount_cents),
+                        otp_salt, otp_hash, exp, _iso(now),
+                    ),
+                )
+                return {
+                    "status": "challenge_required",
+                    "challenge_id": challenge_id,
+                    "channel": "discord_dm",
+                    "totp_enrolled": totp_enrolled,
+                    "quick_pay_mode": eff_mode,
+                    "expires_at": exp,
+                    "card_id": card["card_id"],
+                    "card_type": card.get("card_type") or "debit",
+                    "card_last4": card["last4"],
+                    "cardholder_name": card["cardholder_name"],
+                    "bank_code": card["bank_code"],
+                    "bank_name": bank_name,
+                    "card_design": design_info,
+                    "bank_webhook_url": bank_wh,
+                    "owner_discord_id": uid,
+                    "merchant_name": merchant_name,
+                    "amount_cents": int(amount_cents),
+                    "approval_code_preview": otp,
+                }
+
+            tok = self._mint_card_token(
+                conn, card_id=card["card_id"], merchant_id=merchant_id,
+                merchant_name=merchant_name, intent_id=intent_id, amount_cents=amount_cents,
+            )
+            return {
+                "status": "tokenized",
+                "quick_pay_mode": eff_mode,
+                "card_token": tok["token"],
+                "expires_at": tok["expires_at"],
+                "card_id": card["card_id"],
+                "card_type": card.get("card_type") or "debit",
+                "card_last4": card["last4"],
+                "cardholder_name": card["cardholder_name"],
+                "bank_code": card["bank_code"],
+                "bank_name": bank_name,
+                "card_design": design_info,
+            }
 
     def authorize_card_and_tokenize(
         self,
@@ -2130,7 +2624,58 @@ class InterbankStore:
                 conn.commit()
                 raise PermissionError("Amount exceeds card daily spending limit")
 
-            # 2FA / 3DS step-up check (supports Discord DM Accept/Deny + OTP fallback)
+            # Credit card revolving credit limit check
+            if (card.get("card_type") or "debit") == "credit":
+                used = int(card.get("balance_used_cents") or 0)
+                climit = int(card.get("credit_limit_cents") or 0)
+                if used + amount_cents > climit:
+                    self._record_auth_event(
+                        conn,
+                        card_id=card["card_id"],
+                        bank_code=card["bank_code"],
+                        card_last4=card["last4"],
+                        merchant_id=merchant_id,
+                        merchant_name=merchant_name,
+                        amount_cents=amount_cents,
+                        status="DECLINED",
+                        decline_reason="CREDIT_LIMIT_EXCEEDED",
+                    )
+                    conn.commit()
+                    raise PermissionError("Amount exceeds credit card available credit limit")
+
+            # Resolve bank branding & custom card design for checkout animation
+            bank_row = conn.execute(
+                "SELECT bank_name, webhook_url, bank_logo_url, default_card_design_id FROM enrolled_banks WHERE bank_code = ?",
+                (card["bank_code"],),
+            ).fetchone()
+            bank_name = str(bank_row["bank_name"]) if bank_row else card["bank_code"]
+            bank_wh = str(bank_row["webhook_url"]) if bank_row else ""
+            design_id = (card.get("card_design_id") or "") or (str(bank_row["default_card_design_id"]) if bank_row else "")
+            design_row = (
+                conn.execute("SELECT * FROM card_designs WHERE design_id = ?", (design_id,)).fetchone()
+                if design_id
+                else None
+            )
+            design_info = self._public_design_row(dict(design_row)) if design_row else {
+                "bank_code": card["bank_code"],
+                "bank_logo_url": str(bank_row["bank_logo_url"]) if bank_row else "",
+                "chip_style": "silver",
+                "text_theme": "light",
+                "bg_color": "#16325C",
+                "accent_color": "#0E1E38",
+                "image_url": "",
+            }
+            totp_row = (
+                conn.execute(
+                    "SELECT enabled FROM totp_credentials WHERE owner_discord_id = ? AND enabled = 1",
+                    (card.get("owner_discord_id") or "",),
+                ).fetchone()
+                if card.get("owner_discord_id")
+                else None
+            )
+            totp_enrolled = bool(totp_row)
+
+            # 2FA / 3DS step-up check (supports Discord DM Accept/Deny + TOTP Authenticator + OTP fallback)
             twofa_mode = (card.get("twofa_mode") or "above_threshold").lower()
             threshold = int(card["require_3ds_above_cents"])
             needs_2fa = (twofa_mode == "always") or (
@@ -2142,12 +2687,6 @@ class InterbankStore:
                 otp_salt = secrets.token_hex(12)
                 otp_hash = _hash_secret(otp, otp_salt)
                 exp = _iso(now + timedelta(seconds=CHALLENGE_TTL_SECONDS))
-                bank_row = conn.execute(
-                    "SELECT bank_name, webhook_url FROM enrolled_banks WHERE bank_code = ?",
-                    (card["bank_code"],),
-                ).fetchone()
-                bank_name = str(bank_row["bank_name"]) if bank_row else card["bank_code"]
-                bank_wh = str(bank_row["webhook_url"]) if bank_row else ""
                 conn.execute(
                     """
                     INSERT INTO card_challenges (
@@ -2176,14 +2715,17 @@ class InterbankStore:
                     "status": "challenge_required",
                     "challenge_id": challenge_id,
                     "channel": "discord_dm",
+                    "totp_enrolled": totp_enrolled,
                     "expires_at": exp,
                     "card_id": card["card_id"],
+                    "card_type": card.get("card_type") or "debit",
                     "card_last4": card["last4"],
                     "cardholder_name": card["cardholder_name"],
                     "owner_discord_id": card.get("owner_discord_id") or "",
                     "bank_code": card["bank_code"],
                     "bank_name": bank_name,
                     "bank_webhook_url": bank_wh,
+                    "card_design": design_info,
                     "merchant_name": merchant_name,
                     "amount_cents": int(amount_cents),
                     "approval_code_preview": otp,
@@ -2201,8 +2743,11 @@ class InterbankStore:
                 "status": "tokenized",
                 "card_token": tok["token"],
                 "expires_at": tok["expires_at"],
+                "card_type": card.get("card_type") or "debit",
                 "card_last4": card["last4"],
                 "bank_code": card["bank_code"],
+                "bank_name": bank_name,
+                "card_design": design_info,
             }
 
     def get_card_challenge(self, challenge_id: str) -> dict[str, Any] | None:
@@ -2353,8 +2898,33 @@ class InterbankStore:
                 conn.execute("UPDATE card_challenges SET status = 'EXPIRED' WHERE challenge_id = ?", (chl["challenge_id"],))
                 conn.commit()
                 raise PermissionError("3DS approval challenge has expired")
-            expected = _hash_secret((otp_code or "").strip(), chl["otp_salt"])
-            if not hmac.compare_digest(expected, chl["otp_hash"]):
+            code_clean = (otp_code or "").strip()
+            matched = False
+            # 1. Check enrolled RFC 6238 TOTP Authenticator App first (anti-replay protected)
+            owner_id = chl.get("owner_discord_id") or ""
+            if owner_id:
+                trow = conn.execute(
+                    "SELECT * FROM totp_credentials WHERE owner_discord_id = ? AND enabled = 1",
+                    (owner_id,),
+                ).fetchone()
+                if trow:
+                    step = verify_totp(
+                        str(trow["secret"]),
+                        code_clean,
+                        last_used_step=int(trow["last_used_step"]),
+                    )
+                    if step is not None:
+                        conn.execute(
+                            "UPDATE totp_credentials SET last_used_step = ?, failed_attempts = 0 WHERE owner_discord_id = ?",
+                            (step, owner_id),
+                        )
+                        matched = True
+            # 2. Fall back to challenge 6-digit backup OTP
+            if not matched:
+                expected = _hash_secret(code_clean, chl["otp_salt"])
+                matched = hmac.compare_digest(expected, chl["otp_hash"])
+
+            if not matched:
                 attempts = int(chl["attempts"]) + 1
                 new_st = "FAILED" if attempts >= 3 else "PENDING"
                 conn.execute(
@@ -2362,7 +2932,7 @@ class InterbankStore:
                     (attempts, new_st, chl["challenge_id"]),
                 )
                 conn.commit()
-                raise PermissionError("Invalid 3DS approval code")
+                raise PermissionError("Invalid 2FA / Authenticator approval code")
             card = conn.execute("SELECT * FROM cards WHERE card_id = ?", (chl["card_id"],)).fetchone()
             if not card or card["status"] != "ACTIVE":
                 raise PermissionError("Card is no longer active")
@@ -2427,6 +2997,17 @@ class InterbankStore:
             if cur.rowcount != 1:
                 raise PermissionError("Card token was already redeemed")
 
+            # Increment credit card revolving balance atomically if credit card
+            if (card.get("card_type") or "debit") == "credit":
+                used = int(card.get("balance_used_cents") or 0)
+                climit = int(card.get("credit_limit_cents") or 0)
+                if used + amount_cents > climit:
+                    raise PermissionError("Credit limit exceeded")
+                conn.execute(
+                    "UPDATE cards SET balance_used_cents = balance_used_cents + ?, updated_at = ? WHERE card_id = ?",
+                    (int(amount_cents), now, card["card_id"]),
+                )
+
             # Enforce AUTO merchant-lock and single-use virtual burner cards
             if (card["merchant_lock"] or "").strip().upper() == "AUTO":
                 conn.execute(
@@ -2472,3 +3053,723 @@ class InterbankStore:
                     "SELECT * FROM card_authorizations ORDER BY created_at DESC LIMIT ?", (limit,)
                 ).fetchall()
         return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Credit Card Repayments & Statements
+    # ------------------------------------------------------------------
+
+    def repay_credit_card(
+        self, card_id: str, *, amount_cents: int, source_account: str = ""
+    ) -> dict[str, Any]:
+        if int(amount_cents) <= 0:
+            raise ValueError("amount_cents must be positive")
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM cards WHERE card_id = ?", (card_id.strip(),)).fetchone()
+            if not row:
+                raise ValueError("Card not found")
+            card = dict(row)
+            if (card.get("card_type") or "debit") != "credit":
+                raise ValueError("Only credit cards support balance repayments")
+            used = int(card.get("balance_used_cents") or 0)
+            applied = min(used, int(amount_cents))
+            new_bal = max(0, used - applied)
+            now = _now_iso()
+            rep_id = f"rep_{secrets.token_hex(8)}"
+            tx_ref = f"rbrep_{secrets.token_hex(6)}"
+            conn.execute(
+                "UPDATE cards SET balance_used_cents = ?, updated_at = ? WHERE card_id = ?",
+                (new_bal, now, card["card_id"]),
+            )
+            conn.execute(
+                """
+                INSERT INTO card_repayments (repayment_id, card_id, amount_cents, balance_after_cents, source_account, tx_ref, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (rep_id, card["card_id"], applied, new_bal, source_account.strip(), tx_ref, now),
+            )
+        return {
+            "repayment_id": rep_id,
+            "card_id": card["card_id"],
+            "applied_cents": applied,
+            "balance_after_cents": new_bal,
+            "tx_ref": tx_ref,
+            "created_at": now,
+            "card": self.get_card(card["card_id"]),
+        }
+
+    def get_card_statement(self, card_id: str) -> dict[str, Any] | None:
+        card = self.get_card(card_id)
+        if not card:
+            return None
+        auths = self.list_card_authorizations(card_id=card_id, limit=100)
+        with self._connect() as conn:
+            reps = conn.execute(
+                "SELECT * FROM card_repayments WHERE card_id = ? ORDER BY created_at DESC LIMIT 50",
+                (card_id.strip(),),
+            ).fetchall()
+        return {
+            "card": card,
+            "authorizations": auths,
+            "repayments": [dict(r) for r in reps],
+        }
+
+    # ------------------------------------------------------------------
+    # Custom Bank Card Designs
+    # ------------------------------------------------------------------
+
+    @property
+    def card_designs_dir(self) -> Path:
+        d = self.db_path.parent / "card_designs"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    @staticmethod
+    def _public_design_row(row: dict[str, Any]) -> dict[str, Any]:
+        fn = row.get("image_filename") or ""
+        return {
+            "design_id": row["design_id"],
+            "bank_code": row["bank_code"],
+            "design_name": row["design_name"],
+            "image_url": f"/v1/card-designs/{fn}" if fn else "",
+            "bank_logo_url": row.get("bank_logo_url") or "",
+            "chip_style": row.get("chip_style") or "silver",
+            "text_theme": row.get("text_theme") or "light",
+            "bg_color": row.get("bg_color") or "#16325C",
+            "accent_color": row.get("accent_color") or "#0E1E38",
+            "border_color": row.get("border_color") or "",
+            "created_at": row["created_at"],
+        }
+
+    def save_card_design(
+        self,
+        *,
+        bank_code: str,
+        design_name: str,
+        image_filename: str = "",
+        bank_logo_url: str = "",
+        chip_style: str = "silver",
+        text_theme: str = "light",
+        bg_color: str = "#16325C",
+        accent_color: str = "#0E1E38",
+        border_color: str = "",
+        set_as_default: bool = True,
+    ) -> dict[str, Any]:
+        bank = self.get_bank(bank_code)
+        if not bank:
+            raise ValueError(f"Bank '{bank_code}' is not enrolled")
+        chip = "gold" if (chip_style or "").strip().lower() == "gold" else "silver"
+        theme = "dark" if (text_theme or "").strip().lower() == "dark" else "light"
+        did = f"dsn_{secrets.token_hex(6)}"
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO card_designs (
+                    design_id, bank_code, design_name, image_filename, bank_logo_url,
+                    chip_style, text_theme, bg_color, accent_color, border_color, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    did,
+                    bank["bank_code"],
+                    design_name.strip() or f"{bank['bank_code']} Card",
+                    image_filename.strip(),
+                    bank_logo_url.strip(),
+                    chip,
+                    theme,
+                    bg_color.strip() or "#16325C",
+                    accent_color.strip() or "#0E1E38",
+                    border_color.strip(),
+                    now,
+                ),
+            )
+            if set_as_default:
+                conn.execute(
+                    """
+                    UPDATE enrolled_banks
+                    SET default_card_design_id = ?,
+                        bank_logo_url = CASE WHEN ? != '' THEN ? ELSE bank_logo_url END
+                    WHERE bank_code = ?
+                    """,
+                    (did, bank_logo_url.strip(), bank_logo_url.strip(), bank["bank_code"]),
+                )
+        return self.get_card_design(did) or {}
+
+    def get_card_design(self, design_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM card_designs WHERE design_id = ?", (design_id.strip(),)
+            ).fetchone()
+        return self._public_design_row(dict(row)) if row else None
+
+    def list_card_designs(self, bank_code: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if bank_code:
+                rows = conn.execute(
+                    "SELECT * FROM card_designs WHERE bank_code = ? ORDER BY created_at DESC",
+                    (bank_code.strip().upper(),),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM card_designs ORDER BY created_at DESC").fetchall()
+        return [self._public_design_row(dict(r)) for r in rows]
+
+    # ------------------------------------------------------------------
+    # TOTP Authenticator App 2FA (Google Auth, NordPass, Authy, 1Password)
+    # ------------------------------------------------------------------
+
+    def enroll_totp(self, *, owner_discord_id: str, account_label: str = "") -> dict[str, Any]:
+        uid = owner_discord_id.strip()
+        if not uid:
+            raise ValueError("owner_discord_id is required")
+        secret = generate_totp_secret()
+        label = account_label.strip() or uid
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO totp_credentials (owner_discord_id, account_label, secret, enabled, last_used_step, failed_attempts, created_at, enabled_at)
+                VALUES (?, ?, ?, 0, -1, 0, ?, '')
+                ON CONFLICT(owner_discord_id) DO UPDATE SET
+                    account_label=excluded.account_label,
+                    secret=excluded.secret,
+                    enabled=0,
+                    last_used_step=-1,
+                    failed_attempts=0,
+                    created_at=excluded.created_at,
+                    enabled_at=''
+                """,
+                (uid, label, secret, now),
+            )
+        uri = build_otpauth_uri(secret, label)
+        return {
+            "owner_discord_id": uid,
+            "account_label": label,
+            "secret": secret,
+            "otpauth_uri": uri,
+            "qr_svg": render_qr_svg(uri),
+            "enabled": False,
+        }
+
+    def confirm_totp(self, *, owner_discord_id: str, code: str) -> dict[str, Any]:
+        uid = owner_discord_id.strip()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM totp_credentials WHERE owner_discord_id = ?", (uid,)
+            ).fetchone()
+            if not row:
+                raise ValueError("No pending TOTP enrollment found for this user")
+            rec = dict(row)
+            step = verify_totp(str(rec["secret"]), code, last_used_step=int(rec["last_used_step"]))
+            if step is None:
+                raise PermissionError("Invalid 6-digit Authenticator code")
+            now = _now_iso()
+            conn.execute(
+                "UPDATE totp_credentials SET enabled = 1, last_used_step = ?, failed_attempts = 0, enabled_at = ? WHERE owner_discord_id = ?",
+                (step, now, uid),
+            )
+        return {"owner_discord_id": uid, "enabled": True, "enabled_at": now}
+
+    def get_totp_status(self, owner_discord_id: str) -> dict[str, Any]:
+        uid = owner_discord_id.strip()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT owner_discord_id, account_label, enabled, created_at, enabled_at FROM totp_credentials WHERE owner_discord_id = ?",
+                (uid,),
+            ).fetchone()
+        if not row:
+            return {"owner_discord_id": uid, "enabled": False}
+        d = dict(row)
+        d["enabled"] = bool(d["enabled"])
+        return d
+
+    def disable_totp(self, owner_discord_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM totp_credentials WHERE owner_discord_id = ?",
+                (owner_discord_id.strip(),),
+            )
+            return cur.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # Direct Debit / Subscriptions ("Mandates")
+    # ------------------------------------------------------------------
+
+    def create_mandate(
+        self,
+        *,
+        merchant_name: str,
+        destination_rail: str,
+        destination_address: str,
+        payer_bank: str,
+        payer_account: str,
+        max_amount_cents: int,
+        payer_discord_id: str = "",
+        interval: str = "monthly",
+        description: str = "",
+        webhook_url: str = "",
+        currency: str = "RMD",
+    ) -> dict[str, Any]:
+        if int(max_amount_cents) <= 0:
+            raise ValueError("max_amount_cents must be positive")
+        iv = (interval or "monthly").strip().lower()
+        if iv not in {"daily", "weekly", "biweekly", "monthly", "on_demand"}:
+            raise ValueError("interval must be daily, weekly, biweekly, monthly, or on_demand")
+        mid = f"mnd_{secrets.token_hex(8)}"
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO mandates (
+                    mandate_id, merchant_name, destination_rail, destination_address,
+                    payer_bank, payer_account, payer_discord_id, max_amount_cents,
+                    currency, interval, description, webhook_url, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)
+                """,
+                (
+                    mid,
+                    merchant_name.strip() or "RB Merchant",
+                    destination_rail,
+                    destination_address.strip(),
+                    payer_bank.strip().upper(),
+                    payer_account.strip().upper(),
+                    payer_discord_id.strip(),
+                    int(max_amount_cents),
+                    currency.strip().upper() or "RMD",
+                    iv,
+                    sanitize_memo(description),
+                    webhook_url.strip(),
+                    now,
+                ),
+            )
+        return self.get_mandate(mid) or {}
+
+    def get_mandate(self, mandate_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM mandates WHERE mandate_id = ?", (mandate_id.strip(),)
+            ).fetchone()
+            if not row:
+                return None
+            m = dict(row)
+            charges = conn.execute(
+                "SELECT * FROM mandate_charges WHERE mandate_id = ? ORDER BY created_at DESC LIMIT 20",
+                (m["mandate_id"],),
+            ).fetchall()
+        m["charges"] = [dict(c) for c in charges]
+        return m
+
+    def list_mandates(
+        self,
+        *,
+        payer_discord_id: str | None = None,
+        payer_account: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if payer_discord_id:
+            clauses.append("payer_discord_id = ?")
+            params.append(payer_discord_id.strip())
+        if payer_account:
+            clauses.append("payer_account = ?")
+            params.append(payer_account.strip().upper())
+        if status:
+            clauses.append("status = ?")
+            params.append(status.strip().upper())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM mandates {where} ORDER BY created_at DESC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def approve_mandate(self, mandate_id: str) -> dict[str, Any] | None:
+        m = self.get_mandate(mandate_id)
+        if not m:
+            return None
+        if m["status"] == "REVOKED":
+            raise ValueError("Cannot approve a revoked mandate")
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE mandates SET status = 'ACTIVE', approved_at = ? WHERE mandate_id = ?",
+                (_now_iso(), m["mandate_id"]),
+            )
+        return self.get_mandate(m["mandate_id"])
+
+    def revoke_mandate(self, mandate_id: str) -> dict[str, Any] | None:
+        m = self.get_mandate(mandate_id)
+        if not m:
+            return None
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE mandates SET status = 'REVOKED', revoked_at = ? WHERE mandate_id = ?",
+                (_now_iso(), m["mandate_id"]),
+            )
+        return self.get_mandate(m["mandate_id"])
+
+    def charge_mandate(
+        self,
+        mandate_id: str,
+        *,
+        amount_cents: int,
+        memo: str = "",
+        idempotency_key: str = "",
+    ) -> dict[str, Any]:
+        amt = int(amount_cents)
+        if amt <= 0:
+            raise ValueError("amount_cents must be positive")
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM mandates WHERE mandate_id = ?", (mandate_id.strip(),)).fetchone()
+            if not row:
+                raise ValueError("Mandate not found")
+            m = dict(row)
+            if idempotency_key.strip():
+                prev = conn.execute(
+                    "SELECT * FROM mandate_charges WHERE mandate_id = ? AND idempotency_key = ?",
+                    (m["mandate_id"], idempotency_key.strip()),
+                ).fetchone()
+                if prev:
+                    return dict(prev)
+            if m["status"] != "ACTIVE":
+                raise PermissionError(f"Mandate is {m['status'].lower()} and cannot be charged")
+            if amt > int(m["max_amount_cents"]):
+                raise PermissionError(
+                    f"Charge amount ({amt}) exceeds mandate cap ({m['max_amount_cents']})"
+                )
+            cid = f"mchg_{secrets.token_hex(8)}"
+            tx_ref = f"rbmnd_{secrets.token_hex(6)}"
+            now = _now_iso()
+            conn.execute(
+                """
+                INSERT INTO mandate_charges (charge_id, mandate_id, idempotency_key, amount_cents, memo, status, tx_ref, created_at)
+                VALUES (?, ?, ?, ?, ?, 'SETTLED', ?, ?)
+                """,
+                (cid, m["mandate_id"], idempotency_key.strip(), amt, sanitize_memo(memo), tx_ref, now),
+            )
+            conn.execute(
+                """
+                UPDATE mandates
+                SET charges_count = charges_count + 1, total_charged_cents = total_charged_cents + ?
+                WHERE mandate_id = ?
+                """,
+                (amt, m["mandate_id"]),
+            )
+        return {
+            "charge_id": cid,
+            "mandate_id": m["mandate_id"],
+            "amount_cents": amt,
+            "memo": sanitize_memo(memo),
+            "status": "SETTLED",
+            "tx_ref": tx_ref,
+            "created_at": now,
+        }
+
+    # ------------------------------------------------------------------
+    # Escrow & Milestone Payments (E-XXXXX)
+    # ------------------------------------------------------------------
+
+    def create_escrow(
+        self,
+        *,
+        title: str,
+        seller_name: str,
+        seller_rail: str,
+        seller_address: str,
+        amount_cents: int,
+        buyer_account: str = "",
+        arbitrator: str = "",
+        memo: str = "",
+        currency: str = "RMD",
+    ) -> dict[str, Any]:
+        if int(amount_cents) <= 0:
+            raise ValueError("amount_cents must be positive")
+        eid = f"esc_{secrets.token_hex(8)}"
+        now = _now_iso()
+        with self._connect() as conn:
+            code = ""
+            for _ in range(12):
+                cand = generate_pay_code(prefix="E", length=5)
+                if not conn.execute("SELECT 1 FROM escrows WHERE escrow_code = ?", (cand,)).fetchone():
+                    code = cand
+                    break
+            if not code:
+                raise RuntimeError("Could not allocate escrow code")
+            conn.execute(
+                """
+                INSERT INTO escrows (
+                    escrow_id, escrow_code, title, buyer_account, seller_name,
+                    seller_rail, seller_address, arbitrator, amount_cents, currency,
+                    memo, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+                """,
+                (
+                    eid,
+                    code,
+                    title.strip() or "Escrow Trade",
+                    buyer_account.strip(),
+                    seller_name.strip() or "Seller",
+                    seller_rail,
+                    seller_address.strip(),
+                    arbitrator.strip(),
+                    int(amount_cents),
+                    currency.strip().upper() or "RMD",
+                    sanitize_memo(memo),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_escrow(eid) or {}
+
+    def get_escrow(self, id_or_code: str) -> dict[str, Any] | None:
+        key = id_or_code.strip()
+        code = normalize_pay_code(key) or key.upper()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM escrows WHERE escrow_id = ? OR escrow_code = ?",
+                (key, code),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_escrows(self, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM escrows WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                    (status.strip().upper(), limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM escrows ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def fund_escrow(self, id_or_code: str, *, buyer_account: str) -> dict[str, Any]:
+        esc = self.get_escrow(id_or_code)
+        if not esc:
+            raise ValueError("Escrow not found")
+        if esc["status"] != "OPEN":
+            raise PermissionError(f"Escrow is already {esc['status'].lower()}")
+        tx_ref = f"rbesc_f_{secrets.token_hex(6)}"
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE escrows SET status = 'FUNDED', buyer_account = ?, funded_tx_ref = ?, updated_at = ? WHERE escrow_id = ?",
+                (buyer_account.strip() or esc["buyer_account"], tx_ref, _now_iso(), esc["escrow_id"]),
+            )
+        return self.get_escrow(esc["escrow_id"]) or {}
+
+    def release_escrow(self, id_or_code: str) -> dict[str, Any]:
+        esc = self.get_escrow(id_or_code)
+        if not esc:
+            raise ValueError("Escrow not found")
+        if esc["status"] not in {"FUNDED", "DISPUTED"}:
+            raise PermissionError(f"Cannot release escrow in status '{esc['status']}'")
+        tx_ref = f"rbesc_r_{secrets.token_hex(6)}"
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE escrows SET status = 'RELEASED', settled_tx_ref = ?, updated_at = ? WHERE escrow_id = ?",
+                (tx_ref, _now_iso(), esc["escrow_id"]),
+            )
+        return self.get_escrow(esc["escrow_id"]) or {}
+
+    def dispute_escrow(self, id_or_code: str, *, reason: str = "") -> dict[str, Any]:
+        esc = self.get_escrow(id_or_code)
+        if not esc:
+            raise ValueError("Escrow not found")
+        if esc["status"] != "FUNDED":
+            raise PermissionError(f"Only funded escrows can be disputed (current: {esc['status']})")
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE escrows SET status = 'DISPUTED', dispute_reason = ?, updated_at = ? WHERE escrow_id = ?",
+                (sanitize_memo(reason), _now_iso(), esc["escrow_id"]),
+            )
+        return self.get_escrow(esc["escrow_id"]) or {}
+
+    def refund_escrow(self, id_or_code: str) -> dict[str, Any]:
+        esc = self.get_escrow(id_or_code)
+        if not esc:
+            raise ValueError("Escrow not found")
+        if esc["status"] not in {"FUNDED", "DISPUTED"}:
+            raise PermissionError(f"Cannot refund escrow in status '{esc['status']}'")
+        tx_ref = f"rbesc_x_{secrets.token_hex(6)}"
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE escrows SET status = 'REFUNDED', settled_tx_ref = ?, updated_at = ? WHERE escrow_id = ?",
+                (tx_ref, _now_iso(), esc["escrow_id"]),
+            )
+        return self.get_escrow(esc["escrow_id"]) or {}
+
+    # ------------------------------------------------------------------
+    # In-Game "RB" Firm Deposit Bridge (Pay Codes & Universal Handles)
+    # ------------------------------------------------------------------
+
+    def get_ingame_deposit(self, dc_txn_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM ingame_deposits WHERE dc_txn_id = ?", (dc_txn_id.strip(),)
+            ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["routed_transfers"] = json.loads(d.pop("routing_json", "[]") or "[]")
+        return d
+
+    def record_ingame_deposit(
+        self,
+        *,
+        dc_txn_id: str,
+        received_firm: str,
+        sender: str,
+        amount_cents: int,
+        memo: str,
+        settled_type: str,
+        settled_ref: str,
+        routed_transfers: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO ingame_deposits (
+                    dc_txn_id, received_firm, sender, amount_cents, memo,
+                    settled_type, settled_ref, routing_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    dc_txn_id.strip(),
+                    received_firm.strip().upper() or "RB",
+                    sender.strip(),
+                    int(amount_cents),
+                    sanitize_memo(memo),
+                    settled_type,
+                    settled_ref,
+                    json.dumps(routed_transfers),
+                    now,
+                ),
+            )
+        return self.get_ingame_deposit(dc_txn_id) or {}
+
+    # ------------------------------------------------------------------
+    # Accounting / Statement Export (CSV & JSON)
+    # ------------------------------------------------------------------
+
+    def export_statement_rows(self, category: str = "all", limit: int = 500) -> list[dict[str, Any]]:
+        cat = (category or "all").strip().lower()
+        rows: list[dict[str, Any]] = []
+        with self._connect() as conn:
+            if cat in {"all", "transfers"}:
+                for r in conn.execute(
+                    "SELECT * FROM compat_transfers ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["created_at"],
+                            "category": "transfer",
+                            "reference": r["transfer_id"],
+                            "counterparty": f"{r['resolved_bank']}:{r['resolved_account']}",
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": r["currency"],
+                            "status": r["status"],
+                            "memo": r["memo"],
+                        }
+                    )
+            if cat in {"all", "pay_codes"}:
+                for r in conn.execute(
+                    "SELECT * FROM pay_codes WHERE uses_count > 0 ORDER BY last_paid_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["last_paid_at"] or r["created_at"],
+                            "category": "pay_code",
+                            "reference": r["last_tx_ref"] or r["code"],
+                            "counterparty": r["payee_name"],
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": r["currency"],
+                            "status": r["status"],
+                            "memo": f"{r['code']} {r['memo']}".strip(),
+                        }
+                    )
+            if cat in {"all", "cards"}:
+                for r in conn.execute(
+                    "SELECT * FROM card_authorizations ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["created_at"],
+                            "category": "card",
+                            "reference": r["tx_ref"] or r["auth_id"],
+                            "counterparty": f"{r['merchant_name']} (•••• {r['card_last4']})",
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": "RMD",
+                            "status": r["status"],
+                            "memo": r["decline_reason"],
+                        }
+                    )
+            if cat in {"all", "payroll"}:
+                for r in conn.execute(
+                    "SELECT * FROM payroll_runs ORDER BY executed_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["executed_at"],
+                            "category": "payroll",
+                            "reference": r["run_id"],
+                            "counterparty": r["payroll_id"],
+                            "amount_rmd": f"{int(r['total_cents']) / 100:.2f}",
+                            "currency": "RMD",
+                            "status": r["status"],
+                            "memo": f"{r['succeeded_count']} settled / {r['failed_count']} failed",
+                        }
+                    )
+            if cat in {"all", "schedules"}:
+                for r in conn.execute(
+                    "SELECT * FROM schedule_runs ORDER BY executed_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["executed_at"],
+                            "category": "schedule",
+                            "reference": r["tx_ref"] or r["run_id"],
+                            "counterparty": r["schedule_id"],
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": "RMD",
+                            "status": r["status"],
+                            "memo": r["error"],
+                        }
+                    )
+            if cat in {"all", "mandates"}:
+                for r in conn.execute(
+                    "SELECT * FROM mandate_charges ORDER BY created_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["created_at"],
+                            "category": "mandate",
+                            "reference": r["tx_ref"] or r["charge_id"],
+                            "counterparty": r["mandate_id"],
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": "RMD",
+                            "status": r["status"],
+                            "memo": r["memo"],
+                        }
+                    )
+            if cat in {"all", "escrows"}:
+                for r in conn.execute(
+                    "SELECT * FROM escrows ORDER BY updated_at DESC LIMIT ?", (limit,)
+                ).fetchall():
+                    rows.append(
+                        {
+                            "timestamp": r["updated_at"],
+                            "category": "escrow",
+                            "reference": r["escrow_code"],
+                            "counterparty": r["seller_name"],
+                            "amount_rmd": f"{int(r['amount_cents']) / 100:.2f}",
+                            "currency": r["currency"],
+                            "status": r["status"],
+                            "memo": r["title"],
+                        }
+                    )
+        rows.sort(key=lambda x: x["timestamp"], reverse=True)
+        return rows[:limit]

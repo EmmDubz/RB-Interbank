@@ -9,9 +9,11 @@ description = "Free DemocracyCraft interbank rail — three hooks and you are on
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-authors = [{ name = "Inov8 Software Solutions" }]
+authors = [{ name = "RBSoft" }]
 dependencies = [
     "aiohttp>=3.9",
+    "pillow>=10.0",
+    "segno>=1.6",
 ]
 
 [project.optional-dependencies]

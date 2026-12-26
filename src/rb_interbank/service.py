@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import csv
 import hashlib
 import hmac
 import html
+import io
 import ipaddress
 import json
 import os
@@ -377,15 +379,54 @@ def create_app(
     app.router.add_get("/v1/cards", _list_cards)
     app.router.add_post("/v1/cards/issue", _issue_card)
     app.router.add_patch("/v1/cards/{card_id}", _update_card)
+    app.router.add_post("/v1/cards/{card_id}/repay", _repay_credit_card)
+    app.router.add_get("/v1/cards/{card_id}/statement", _card_statement)
     app.router.add_post("/v1/cards/tokenize", _tokenize_card)
     app.router.add_get("/v1/cards/challenges/{challenge_id}", _get_card_challenge)
     app.router.add_post("/v1/cards/challenges/{challenge_id}/decide", _decide_card_challenge)
     app.router.add_post("/v1/cards/challenges/{challenge_id}/verify", _verify_card_challenge)
     app.router.add_get("/v1/cards/{card_id}/authorizations", _list_card_auths)
 
+    # Custom Bank Card Designs
+    app.router.add_get("/v1/card-designs", _list_card_designs)
+    app.router.add_post("/v1/banks/{bank_code}/card-design", _upload_card_design)
+    app.router.add_get("/v1/card-designs/{filename}", _serve_card_design_image)
+
+    # TOTP Authenticator App 2FA (Google Auth / NordPass / Authy / 1Password)
+    app.router.add_post("/v1/2fa/totp/enroll", _totp_enroll)
+    app.router.add_post("/v1/2fa/totp/confirm", _totp_confirm)
+    app.router.add_get("/v1/2fa/totp/status", _totp_status)
+    app.router.add_delete("/v1/2fa/totp", _totp_disable)
+
+    # Direct Debit / Subscriptions ("Mandates")
+    app.router.add_get("/v1/mandates", _list_mandates)
+    app.router.add_post("/v1/mandates", _create_mandate)
+    app.router.add_get("/v1/mandates/{mandate_id}", _get_mandate)
+    app.router.add_post("/v1/mandates/{mandate_id}/approve", _approve_mandate)
+    app.router.add_post("/v1/mandates/{mandate_id}/charge", _charge_mandate)
+    app.router.add_post("/v1/mandates/{mandate_id}/revoke", _revoke_mandate)
+
+    # Escrow & Milestone Payments (E-XXXXX)
+    app.router.add_get("/v1/escrows", _list_escrows)
+    app.router.add_post("/v1/escrows", _create_escrow)
+    app.router.add_get("/v1/escrows/{id_or_code}", _get_escrow)
+    app.router.add_post("/v1/escrows/{id_or_code}/fund", _fund_escrow)
+    app.router.add_post("/v1/escrows/{id_or_code}/release", _release_escrow)
+    app.router.add_post("/v1/escrows/{id_or_code}/dispute", _dispute_escrow)
+    app.router.add_post("/v1/escrows/{id_or_code}/refund", _refund_escrow)
+
+    # In-Game "RB" Firm Deposit Bridge & Accounting Statement Export
+    app.router.add_post("/v1/ingame/deposit", _ingame_deposit)
+    app.router.add_get("/v1/statements/export", _export_statement)
+
     app.router.add_get("/v1/self-service/cards", _self_service_list_cards)
     app.router.add_post("/v1/self-service/cards/issue", _self_service_issue_card)
     app.router.add_patch("/v1/self-service/cards/{card_id}", _self_service_update_card)
+
+    # Discord Session Wallet & 1-Click Saved Card Checkout
+    app.router.add_get("/v1/me", _get_me)
+    app.router.add_patch("/v1/me/preferences", _update_me_preferences)
+    app.router.add_post("/v1/cards/tokenize-saved", _tokenize_saved_card)
 
     # Hosted Checkout Pages (Merchant Intent + Blind Pay Code)
     app.router.add_get("/pay/code/{code}", _checkout_page)
@@ -396,6 +437,7 @@ def create_app(
         app.router.add_get("/app", _console_page)
         app.router.add_get("/privacy", _privacy_page)
         app.router.add_get("/styles.css", _styles)
+        app.router.add_get("/embed.js", _embed_js)
         assets = WEBSITE / "assets"
         if assets.is_dir():
             app.router.add_static("/assets", assets)
@@ -523,6 +565,13 @@ async def _checkout_page(_request: web.Request) -> web.FileResponse:
 
 async def _styles(_: web.Request) -> web.FileResponse:
     return web.FileResponse(WEBSITE / "styles.css")
+
+
+async def _embed_js(_: web.Request) -> web.FileResponse:
+    return web.FileResponse(
+        WEBSITE / "embed.js",
+        headers={"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=3600"},
+    )
 
 
 async def _favicon(_: web.Request) -> web.FileResponse:
@@ -1032,15 +1081,19 @@ async def _create_intent(request: web.Request) -> web.Response:
 
     store = request.app[STORE_KEY]
     dest_rail, dest_addr = _resolve_destination(store, dest_raw)
-    intent = store.create_payment_intent(
-        merchant_name=_bound_str(body.get("merchant_name") or "RBSoft Merchant", 80),
-        amount_cents=amount_cents,
-        destination_rail=dest_rail,
-        destination_address=dest_addr,
-        memo=str(body.get("memo") or ""),
-        webhook_url=safe_wh,
-        currency=_bound_str(body.get("currency") or "RMD", 8),
-    )
+    try:
+        intent = store.create_payment_intent(
+            merchant_name=_bound_str(body.get("merchant_name") or "RBSoft Merchant", 80),
+            amount_cents=amount_cents,
+            destination_rail=dest_rail,
+            destination_address=dest_addr,
+            memo=str(body.get("memo") or ""),
+            webhook_url=safe_wh,
+            currency=_bound_str(body.get("currency") or "RMD", 8),
+            splits=body.get("splits") or [],
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
     return web.json_response({"intent": intent, "checkout_url": f"/pay/{intent['intent_id']}"})
 
 
@@ -1175,21 +1228,25 @@ async def _create_pay_code(request: web.Request) -> web.Response:
 
     store = request.app[STORE_KEY]
     dest_rail, dest_addr = _resolve_destination(store, dest_raw)
-    rec = store.create_pay_code(
-        payee_name=_bound_str(body.get("payee_name") or "RB Payee", 80),
-        payee_type=str(body.get("payee_type") or "individual"),
-        payee_avatar_url=safe_avatar,
-        destination_rail=dest_rail,
-        destination_address=dest_addr,
-        amount_cents=amount_cents,
-        memo=str(body.get("memo") or ""),
-        currency=_bound_str(body.get("currency") or "RMD", 8),
-        reusable=bool(body.get("reusable", False)),
-        expires_in_minutes=body.get("expires_in_minutes"),
-        webhook_url=safe_wh,
-        prefix=_bound_str(body.get("prefix") or "X", 1),
-    )
-    return web.json_response({"pay_code": store.public_pay_code_view(rec)})
+    try:
+        rec = store.create_pay_code(
+            payee_name=_bound_str(body.get("payee_name") or "RB Payee", 80),
+            payee_type=str(body.get("payee_type") or "individual"),
+            payee_avatar_url=safe_avatar,
+            destination_rail=dest_rail,
+            destination_address=dest_addr,
+            amount_cents=amount_cents,
+            memo=str(body.get("memo") or ""),
+            currency=_bound_str(body.get("currency") or "RMD", 8),
+            reusable=bool(body.get("reusable", False)),
+            expires_in_minutes=body.get("expires_in_minutes"),
+            webhook_url=safe_wh,
+            prefix=_bound_str(body.get("prefix") or "X", 1),
+            splits=body.get("splits") or [],
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"pay_code": store.public_pay_code_view(rec), "splits_count": len(rec.get("splits") or [])})
 
 
 async def _get_pay_code(request: web.Request) -> web.Response:
@@ -1234,6 +1291,10 @@ async def _confirm_pay_code(request: web.Request) -> web.Response:
         method = "account"
 
     updated = store.confirm_pay_code(rec["code"], payer_label=payer_label, tx_ref=tx_ref)
+    split_receipts = [
+        {**sp, "tx_ref": f"{tx_ref}_s{i+1}"}
+        for i, sp in enumerate(rec.get("splits") or [])
+    ]
     if updated and updated.get("webhook_url"):
         asyncio.create_task(
             _fire_signed_webhook(
@@ -1244,6 +1305,7 @@ async def _confirm_pay_code(request: web.Request) -> web.Response:
                     "amount_cents": updated["amount_cents"],
                     "tx_ref": tx_ref,
                     "payment_method": method,
+                    "split_receipts": split_receipts,
                 },
                 request.app[RICS_SECRET_KEY],
             )
@@ -1253,6 +1315,7 @@ async def _confirm_pay_code(request: web.Request) -> web.Response:
             "pay_code": store.public_pay_code_view(updated or rec),
             "tx_ref": tx_ref,
             "payment_method": method,
+            "split_receipts": split_receipts,
         }
     )
 
@@ -1563,6 +1626,11 @@ async def _issue_card(request: web.Request) -> web.Response:
             account_id=_bound_str(body.get("account_id"), 48),
             cardholder_name=_bound_str(body.get("cardholder_name"), 80),
             owner_discord_id=_bound_str(body.get("owner_discord_id"), 32),
+            card_type=str(body.get("card_type") or "debit"),
+            credit_limit_cents=int(body.get("credit_limit_cents") or 0),
+            apr_bps=int(body.get("apr_bps") or 0),
+            billing_cycle_day=int(body.get("billing_cycle_day") or 1),
+            card_design_id=_bound_str(body.get("card_design_id"), 32),
             per_tx_limit_cents=int(body.get("per_tx_limit_cents") or 100_000),
             daily_limit_cents=int(body.get("daily_limit_cents") or 500_000),
             require_3ds_above_cents=int(body.get("require_3ds_above_cents") if body.get("require_3ds_above_cents") is not None else 50_000),
@@ -1687,6 +1755,7 @@ async def _self_service_update_card(request: web.Request) -> web.Response:
             daily_limit_cents=daily,
             require_3ds_above_cents=body.get("require_3ds_above_cents"),
             twofa_mode=body.get("twofa_mode"),
+            quick_pay_mode=body.get("quick_pay_mode"),
             merchant_lock=_bound_str(body.get("merchant_lock"), 80) if body.get("merchant_lock") is not None else None,
             rotate_cvv=bool(body.get("rotate_cvv", False)),
             verify_owner_discord_id=owner_discord_id,
@@ -1711,6 +1780,7 @@ async def _update_card(request: web.Request) -> web.Response:
             daily_limit_cents=body.get("daily_limit_cents"),
             require_3ds_above_cents=body.get("require_3ds_above_cents"),
             twofa_mode=body.get("twofa_mode"),
+            quick_pay_mode=body.get("quick_pay_mode"),
             merchant_lock=body.get("merchant_lock"),
             rotate_cvv=bool(body.get("rotate_cvv", False)),
         )
@@ -1965,6 +2035,654 @@ async def _hub_cash_sent(request: web.Request) -> web.Response:
 async def _hub_complete(request: web.Request) -> web.Response:
     transfer = await request.app[HUB_KEY].mark_completed(request.match_info["transfer_id"])
     return web.json_response({"transfer": transfer.to_dict()})
+
+
+# ------------------------------------------------------------------
+# Credit Card Repayments, Custom Card Designs, TOTP 2FA, Mandates,
+# Escrow, In-Game "RB" Firm Bridge & Statement Exports
+# ------------------------------------------------------------------
+
+MAX_CARD_DESIGN_BYTES = 1_572_864  # 1.5 MB
+
+
+def _sanitize_card_design_image(raw_bytes: bytes, dest_dir: Path) -> str:
+    """Validate magic bytes (PNG/JPEG/WebP), size cap, resize to 856x540 PNG, and save with random filename."""
+    if not raw_bytes or len(raw_bytes) > MAX_CARD_DESIGN_BYTES:
+        raise ValueError("Card design image must be between 1 byte and 1.5 MB")
+    is_png = raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    is_jpg = raw_bytes.startswith(b"\xff\xd8\xff")
+    is_webp = raw_bytes.startswith(b"RIFF") and raw_bytes[8:12] == b"WEBP"
+    if not (is_png or is_jpg or is_webp):
+        raise ValueError("Unsupported image format: only PNG, JPEG, or WebP images are allowed")
+    from PIL import Image
+
+    with Image.open(io.BytesIO(raw_bytes)) as im:
+        im = im.convert("RGB")
+        # Center-crop to ISO ID-1 856:540 aspect ratio and resize cleanly
+        target_w, target_h = 856, 540
+        src_ratio = im.width / max(1, im.height)
+        tgt_ratio = target_w / target_h
+        if src_ratio > tgt_ratio:
+            new_w = int(round(im.height * tgt_ratio))
+            left = (im.width - new_w) // 2
+            im = im.crop((left, 0, left + new_w, im.height))
+        elif src_ratio < tgt_ratio:
+            new_h = int(round(im.width / tgt_ratio))
+            top = (im.height - new_h) // 2
+            im = im.crop((0, top, im.width, top + new_h))
+        im = im.resize((target_w, target_h), Image.Resampling.LANCZOS)
+        filename = f"design_{secrets.token_hex(8)}.png"
+        im.save(dest_dir / filename, format="PNG", optimize=True)
+    return filename
+
+
+async def _repay_credit_card(request: web.Request) -> web.Response:
+    body = await request.json()
+    try:
+        res = request.app[STORE_KEY].repay_credit_card(
+            request.match_info["card_id"],
+            amount_cents=int(body.get("amount_cents") or 0),
+            source_account=_bound_str(body.get("source_account"), 64),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response(
+        {"repayment": res, "card": request.app[STORE_KEY].get_card(request.match_info["card_id"])}
+    )
+
+
+async def _card_statement(request: web.Request) -> web.Response:
+    stmt = request.app[STORE_KEY].get_card_statement(request.match_info["card_id"])
+    if not stmt:
+        return web.json_response({"error": "Card not found"}, status=404)
+    return web.json_response({"statement": stmt})
+
+
+async def _list_card_designs(request: web.Request) -> web.Response:
+    bank_code = request.query.get("bank_code") or None
+    return web.json_response({"designs": request.app[STORE_KEY].list_card_designs(bank_code=bank_code)})
+
+
+async def _upload_card_design(request: web.Request) -> web.Response:
+    bank_code = request.match_info["bank_code"].strip().upper()
+    store = request.app[STORE_KEY]
+    bank_key = (request.headers.get("X-RB-Bank-Key") or "").strip()
+    if (request.app[REQUIRE_BANK_AUTH_KEY] or bank_key) and not store.verify_bank_key(bank_code, bank_key):
+        return web.json_response({"error": "Invalid or missing X-RB-Bank-Key"}, status=401)
+
+    ctype = (request.content_type or "").lower()
+    image_bytes = b""
+    fields: dict[str, Any] = {}
+    if "multipart/form-data" in ctype:
+        reader = await request.multipart()
+        while True:
+            part = await reader.next()
+            if part is None:
+                break
+            if part.name == "image":
+                buf = bytearray()
+                while True:
+                    chunk = await part.read_chunk(65536)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    if len(buf) > MAX_CARD_DESIGN_BYTES:
+                        return web.json_response({"error": "Image exceeds 1.5 MB limit"}, status=400)
+                image_bytes = bytes(buf)
+            else:
+                fields[part.name or ""] = (await part.text()).strip()
+    else:
+        fields = await request.json()
+        b64 = str(fields.get("image_base64") or "").strip()
+        if b64:
+            if "," in b64 and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                image_bytes = base64.b64decode(b64, validate=True)
+            except Exception:
+                return web.json_response({"error": "Invalid base64 image data"}, status=400)
+
+    try:
+        logo_url = _validate_safe_https_url(str(fields.get("bank_logo_url") or ""), field_name="bank_logo_url")
+        filename = _sanitize_card_design_image(image_bytes, store.card_designs_dir) if image_bytes else ""
+        design = store.save_card_design(
+            bank_code=bank_code,
+            design_name=_bound_str(fields.get("design_name") or f"{bank_code} Card", 64),
+            image_filename=filename,
+            bank_logo_url=logo_url,
+            chip_style=str(fields.get("chip_style") or "silver"),
+            text_theme=str(fields.get("text_theme") or "light"),
+            bg_color=_bound_str(fields.get("bg_color") or "#16325C", 24),
+            accent_color=_bound_str(fields.get("accent_color") or "#0E1E38", 24),
+            border_color=_bound_str(fields.get("border_color") or "", 24),
+            set_as_default=str(fields.get("set_as_default", "true")).lower() not in {"0", "false", "no"},
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"design": design})
+
+
+async def _serve_card_design_image(request: web.Request) -> web.StreamResponse:
+    fn = request.match_info["filename"].strip()
+    if "/" in fn or "\\" in fn or ".." in fn or not fn.endswith(".png"):
+        return web.json_response({"error": "Invalid design filename"}, status=400)
+    target = request.app[STORE_KEY].card_designs_dir / fn
+    if not target.is_file():
+        return web.json_response({"error": "Card design image not found"}, status=404)
+    return web.FileResponse(
+        target,
+        headers={
+            "Content-Type": "image/png",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
+async def _totp_enroll(request: web.Request) -> web.Response:
+    body = await request.json()
+    owner_id, err = _resolve_self_service_discord_id(request, str(body.get("owner_discord_id") or ""))
+    if err:
+        return err
+    try:
+        res = request.app[STORE_KEY].enroll_totp(
+            owner_discord_id=_bound_str(owner_id, 32),
+            account_label=_bound_str(body.get("account_label") or owner_id, 64),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({**res, "totp": res})
+
+
+async def _totp_confirm(request: web.Request) -> web.Response:
+    body = await request.json()
+    owner_id, err = _resolve_self_service_discord_id(request, str(body.get("owner_discord_id") or ""))
+    if err:
+        return err
+    try:
+        res = request.app[STORE_KEY].confirm_totp(
+            owner_discord_id=_bound_str(owner_id, 32),
+            code=str(body.get("code") or ""),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc)}, status=403)
+    return web.json_response({**res, "totp": res})
+
+
+async def _totp_status(request: web.Request) -> web.Response:
+    owner_id, err = _resolve_self_service_discord_id(request, request.query.get("owner_discord_id") or "")
+    if err:
+        return err
+    return web.json_response({"totp": request.app[STORE_KEY].get_totp_status(owner_id or "")})
+
+
+async def _totp_disable(request: web.Request) -> web.Response:
+    owner_id, err = _resolve_self_service_discord_id(request, request.query.get("owner_discord_id") or "")
+    if err:
+        return err
+    removed = request.app[STORE_KEY].disable_totp(owner_id or "")
+    return web.json_response({"disabled": removed})
+
+
+async def _list_mandates(request: web.Request) -> web.Response:
+    return web.json_response(
+        {
+            "mandates": request.app[STORE_KEY].list_mandates(
+                payer_discord_id=request.query.get("payer_discord_id") or None,
+                payer_account=request.query.get("payer_account") or None,
+                status=request.query.get("status") or None,
+            )
+        }
+    )
+
+
+async def _create_mandate(request: web.Request) -> web.Response:
+    body = await request.json()
+    dest_raw = _bound_str(body.get("destination"), 80)
+    payer_bank = _bound_str(body.get("payer_bank"), 8)
+    payer_acct = _bound_str(body.get("payer_account"), 48)
+    if not dest_raw or not payer_bank or not payer_acct:
+        return web.json_response({"error": "destination, payer_bank, and payer_account are required"}, status=400)
+    try:
+        safe_wh = _validate_safe_https_url(str(body.get("webhook_url") or ""), field_name="webhook_url")
+        store = request.app[STORE_KEY]
+        dest_rail, dest_addr = _resolve_destination(store, dest_raw)
+        m = store.create_mandate(
+            merchant_name=_bound_str(body.get("merchant_name") or "RB Merchant", 80),
+            destination_rail=dest_rail,
+            destination_address=dest_addr,
+            payer_bank=payer_bank,
+            payer_account=payer_acct,
+            payer_discord_id=_bound_str(body.get("payer_discord_id"), 32),
+            max_amount_cents=int(body.get("max_amount_cents") or 0),
+            interval=str(body.get("interval") or body.get("period") or "monthly"),
+            description=str(body.get("description") or ""),
+            webhook_url=safe_wh,
+            currency=_bound_str(body.get("currency") or "RMD", 8),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"mandate": m})
+
+
+async def _get_mandate(request: web.Request) -> web.Response:
+    m = request.app[STORE_KEY].get_mandate(request.match_info["mandate_id"])
+    if not m:
+        return web.json_response({"error": "Mandate not found"}, status=404)
+    return web.json_response({"mandate": m})
+
+
+async def _approve_mandate(request: web.Request) -> web.Response:
+    try:
+        m = request.app[STORE_KEY].approve_mandate(request.match_info["mandate_id"])
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    if not m:
+        return web.json_response({"error": "Mandate not found"}, status=404)
+    return web.json_response({"mandate": m})
+
+
+async def _charge_mandate(request: web.Request) -> web.Response:
+    body = await request.json()
+    idem = (request.headers.get("Idempotency-Key") or "").strip()
+    try:
+        charge = request.app[STORE_KEY].charge_mandate(
+            request.match_info["mandate_id"],
+            amount_cents=int(body.get("amount_cents") or 0),
+            memo=str(body.get("memo") or ""),
+            idempotency_key=idem,
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc)}, status=403)
+    return web.json_response({"charge": charge})
+
+
+async def _revoke_mandate(request: web.Request) -> web.Response:
+    m = request.app[STORE_KEY].revoke_mandate(request.match_info["mandate_id"])
+    if not m:
+        return web.json_response({"error": "Mandate not found"}, status=404)
+    return web.json_response({"mandate": m})
+
+
+async def _list_escrows(request: web.Request) -> web.Response:
+    return web.json_response(
+        {"escrows": request.app[STORE_KEY].list_escrows(status=request.query.get("status") or None)}
+    )
+
+
+async def _create_escrow(request: web.Request) -> web.Response:
+    body = await request.json()
+    dest_raw = _bound_str(body.get("seller_destination") or body.get("seller") or body.get("destination"), 80)
+    if not dest_raw:
+        return web.json_response({"error": "seller_destination is required"}, status=400)
+    store = request.app[STORE_KEY]
+    rail, addr = _resolve_destination(store, dest_raw)
+    try:
+        esc = store.create_escrow(
+            title=_bound_str(body.get("title") or body.get("description") or "Escrow Trade", 80),
+            seller_name=_bound_str(body.get("seller_name") or dest_raw, 80),
+            seller_rail=rail,
+            seller_address=addr,
+            amount_cents=int(body.get("amount_cents") or 0),
+            buyer_account=_bound_str(body.get("buyer_account") or body.get("buyer"), 64),
+            arbitrator=_bound_str(body.get("arbitrator") or body.get("arbiter"), 64),
+            memo=str(body.get("memo") or body.get("description") or ""),
+            currency=_bound_str(body.get("currency") or "RMD", 8),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"escrow": esc})
+
+
+async def _get_escrow(request: web.Request) -> web.Response:
+    esc = request.app[STORE_KEY].get_escrow(request.match_info["id_or_code"])
+    if not esc:
+        return web.json_response({"error": "Escrow not found"}, status=404)
+    return web.json_response({"escrow": esc})
+
+
+async def _fund_escrow(request: web.Request) -> web.Response:
+    body = await request.json()
+    try:
+        esc = request.app[STORE_KEY].fund_escrow(
+            request.match_info["id_or_code"],
+            buyer_account=_bound_str(body.get("buyer_account") or body.get("payer"), 64),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc)}, status=409)
+    return web.json_response({"escrow": esc})
+
+
+async def _release_escrow(request: web.Request) -> web.Response:
+    try:
+        esc = request.app[STORE_KEY].release_escrow(request.match_info["id_or_code"])
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc)}, status=409)
+    return web.json_response({"escrow": esc})
+
+
+async def _dispute_escrow(request: web.Request) -> web.Response:
+    body = await request.json()
+    try:
+        esc = request.app[STORE_KEY].dispute_escrow(
+            request.match_info["id_or_code"], reason=str(body.get("reason") or "")
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc)}, status=409)
+    return web.json_response({"escrow": esc})
+
+
+async def _refund_escrow(request: web.Request) -> web.Response:
+    try:
+        esc = request.app[STORE_KEY].refund_escrow(request.match_info["id_or_code"])
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc)}, status=409)
+    return web.json_response({"escrow": esc})
+
+
+async def _ingame_deposit(request: web.Request) -> web.Response:
+    """
+    In-game deposit resolver for the registered DemocracyCraft firm 'RB' (and participating banks).
+    When a player sends `/pay RB <amount>` with memo `X-AEGAG` (or `@handle`), this endpoint
+    resolves the blind Pay Code (with any split-settlements) or opted-in Universal Handle
+    and returns exact firm-to-firm routing instructions (idempotent on `dc_txn_id`).
+    """
+    body = await request.json()
+    dc_txn_id = _bound_str(body.get("dc_txn_id"), 64)
+    sender = _bound_str(body.get("sender"), 48)
+    received_firm = _bound_str(body.get("received_firm") or "RB", 16).upper()
+    memo = str(body.get("memo") or "").strip()
+    try:
+        amount_cents = int(body.get("amount_cents") or 0)
+    except (TypeError, ValueError):
+        return web.json_response({"error": "amount_cents must be an integer"}, status=400)
+    if not dc_txn_id or not sender or amount_cents <= 0:
+        return web.json_response({"error": "dc_txn_id, sender, and positive amount_cents are required"}, status=400)
+
+    store = request.app[STORE_KEY]
+    existing = store.get_ingame_deposit(dc_txn_id)
+    if existing:
+        return web.json_response({"deposit": existing, "idempotent_replay": True})
+
+    # 1. Check if memo contains a blind Pay Code (e.g. "X-AEGAG" or "pay X-AEGAG")
+    code = normalize_pay_code(memo)
+    if code:
+        pc = store.get_pay_code(code)
+        if not pc or pc["status"] != "OPEN":
+            return web.json_response({"error": f"Open pay code '{code}' not found"}, status=404)
+        if amount_cents < int(pc["amount_cents"]):
+            return web.json_response(
+                {"error": f"Underpayment: pay code {code} requires {pc['amount_cents']} cents, received {amount_cents}"},
+                status=422,
+            )
+        tx_ref = f"rbin_{secrets.token_hex(6)}"
+        updated = store.confirm_pay_code(code, payer_label=f"DC:{sender}", tx_ref=tx_ref)
+        splits = pc.get("splits") or []
+        if splits:
+            routed = []
+            for i, sp in enumerate(splits):
+                sp_rail, sp_addr = _resolve_destination(store, sp["destination"])
+                routed.append(
+                    {
+                        "label": sp.get("label") or sp["destination"],
+                        "rail": sp_rail,
+                        "destination": sp_addr,
+                        "amount_cents": sp["amount_cents"],
+                        "tx_ref": f"{tx_ref}_s{i+1}",
+                    }
+                )
+        else:
+            routed = [
+                {
+                    "label": pc["payee_name"],
+                    "rail": pc["destination_rail"],
+                    "destination": pc["destination_address"],
+                    "amount_cents": amount_cents,
+                    "tx_ref": tx_ref,
+                }
+            ]
+        dep = store.record_ingame_deposit(
+            dc_txn_id=dc_txn_id,
+            received_firm=received_firm,
+            sender=sender,
+            amount_cents=amount_cents,
+            memo=memo,
+            settled_type="pay_code",
+            settled_ref=code,
+            routed_transfers=routed,
+        )
+        if updated and updated.get("webhook_url"):
+            asyncio.create_task(
+                _fire_signed_webhook(
+                    updated["webhook_url"],
+                    "pay_code.paid",
+                    {
+                        "code": code,
+                        "amount_cents": amount_cents,
+                        "tx_ref": tx_ref,
+                        "payment_method": "ingame_rb_firm",
+                        "sender": sender,
+                        "split_receipts": routed,
+                    },
+                    request.app[RICS_SECRET_KEY],
+                )
+            )
+        return web.json_response({"deposit": dep, "idempotent_replay": False})
+
+    # 2. Otherwise try resolving memo (or sender's own handle if memo empty) as an opted-in Universal Handle
+    lookup_target = memo or sender
+    exact, _ = store.find_opted_in_handles(lookup_target)
+    if exact:
+        dest = exact["qash_routing_no"] if exact["rail"] == "qash" else f"{exact['bank_code']}:{exact['account_id']}"
+        routed = [
+            {
+                "label": exact["display_name"] or exact["display_handle"],
+                "rail": exact["rail"],
+                "destination": dest,
+                "amount_cents": amount_cents,
+                "tx_ref": f"rbin_{secrets.token_hex(6)}",
+            }
+        ]
+        dep = store.record_ingame_deposit(
+            dc_txn_id=dc_txn_id,
+            received_firm=received_firm,
+            sender=sender,
+            amount_cents=amount_cents,
+            memo=memo,
+            settled_type="handle",
+            settled_ref=exact["handle"],
+            routed_transfers=routed,
+        )
+        return web.json_response({"deposit": dep, "idempotent_replay": False})
+
+    return web.json_response(
+        {"error": f"Could not match memo '{memo}' to an open Pay Code or opted-in Universal Handle"},
+        status=404,
+    )
+
+
+async def _get_me(request: web.Request) -> web.Response:
+    from urllib.parse import quote
+
+    user = _verify_rbsoft_session(request)
+    store = request.app[STORE_KEY]
+    return_to = (request.query.get("next") or "").strip()
+    login_base = os.getenv("RB_DISCORD_LOGIN_URL", "https://api.rbsoft.dev/auth/discord/login").strip()
+    login_url = f"{login_base}?next={quote(return_to, safe='')}" if return_to else login_base
+    if not user:
+        return web.json_response(
+            {
+                "authenticated": False,
+                "user": None,
+                "login_url": login_url,
+                "checkout_security_mode": "cvv",
+                "cards": [],
+            }
+        )
+    uid = str(user.get("id") or "").strip()
+    pref = store.get_user_checkout_pref(uid)
+    cards = store.list_saved_cards_for_user(uid, active_only=True)
+    totp_status = store.get_totp_status(uid)
+    return web.json_response(
+        {
+            "authenticated": True,
+            "user": {
+                "id": uid,
+                "username": str(user.get("username") or uid),
+                "avatar": str(user.get("avatar") or ""),
+            },
+            "login_url": login_url,
+            "checkout_security_mode": pref["checkout_security_mode"],
+            "totp_enabled": bool(totp_status.get("enabled")),
+            "cards": cards,
+        }
+    )
+
+
+async def _update_me_preferences(request: web.Request) -> web.Response:
+    body = await request.json()
+    uid, err = _resolve_self_service_discord_id(request, str(body.get("owner_discord_id") or ""))
+    if err:
+        return err
+    if not uid:
+        return web.json_response({"error": "Discord sign-in or owner_discord_id required"}, status=401)
+    try:
+        pref = request.app[STORE_KEY].set_user_checkout_pref(
+            uid,
+            str(body.get("checkout_security_mode") or "cvv"),
+            apply_to_all_cards=bool(body.get("apply_to_all_cards", False)),
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"preferences": pref})
+
+
+async def _tokenize_saved_card(request: web.Request) -> web.Response:
+    if not _is_same_origin_or_server(request):
+        return web.json_response(
+            {
+                "code": "cross_origin_card_submission_blocked",
+                "error": "Saved card checkout is restricted to RB Interbank hosted checkout pages.",
+            },
+            status=403,
+        )
+    if not _check_rate_limit(request, "card_tokenize", 30):
+        return web.json_response({"code": "rate_limited", "error": "Too many card checkout attempts."}, status=429)
+
+    body = await request.json()
+    uid, err = _resolve_self_service_discord_id(request, str(body.get("owner_discord_id") or ""))
+    if err:
+        return err
+    if not uid:
+        return web.json_response({"code": "auth_required", "error": "Sign in with Discord to use saved cards."}, status=401)
+
+    card_id = _bound_str(body.get("card_id"), 48)
+    if not card_id:
+        return web.json_response({"error": "card_id is required"}, status=400)
+
+    store = request.app[STORE_KEY]
+    intent_id = _bound_str(body.get("intent_id"), 64)
+    pay_code = _bound_str(body.get("pay_code"), 32)
+    merchant_id = _bound_str(body.get("merchant_id"), 64)
+    merchant_name = _bound_str(body.get("merchant_name"), 80)
+    amount_cents = int(body.get("amount_cents") or 0)
+
+    if intent_id:
+        intent = store.get_payment_intent(intent_id)
+        if not intent:
+            return web.json_response({"error": "Payment intent not found"}, status=404)
+        if intent["status"] != "OPEN":
+            return web.json_response({"error": f"Intent is {intent['status']}"}, status=409)
+        merchant_id = intent["merchant_name"]
+        merchant_name = intent["merchant_name"]
+        amount_cents = int(intent["amount_cents"])
+    elif pay_code:
+        pc = store.get_pay_code(pay_code, blind=True)
+        if not pc:
+            return web.json_response({"error": "Pay code not found"}, status=404)
+        if pc["status"] != "OPEN":
+            return web.json_response({"error": f"Pay code is {pc['status']}"}, status=409)
+        merchant_id = pc["payee_name"]
+        merchant_name = pc["payee_name"]
+        amount_cents = int(pc["amount_cents"])
+        intent_id = pc["code"]
+
+    if not merchant_id or not merchant_name or amount_cents <= 0:
+        return web.json_response({"error": "Provide intent_id, pay_code, or merchant_id + amount_cents"}, status=400)
+
+    try:
+        result = store.authorize_saved_card_and_tokenize(
+            owner_discord_id=uid,
+            card_id=card_id,
+            merchant_id=merchant_id,
+            merchant_name=merchant_name,
+            amount_cents=amount_cents,
+            intent_id=intent_id,
+            cvv=_bound_str(body.get("cvv"), 8),
+        )
+    except PermissionError as exc:
+        return web.json_response({"code": "card_declined", "error": str(exc)}, status=403)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+
+    if result.get("status") == "challenge_required":
+        bank_wh = result.pop("bank_webhook_url", "")
+        if bank_wh:
+            base = _public_base_url(request)
+            asyncio.create_task(
+                _deliver_bank_2fa_webhook(
+                    bank_wh,
+                    {
+                        "event": "card.2fa_requested",
+                        "challenge_id": result["challenge_id"],
+                        "card_id": result["card_id"],
+                        "bank_code": result["bank_code"],
+                        "card_last4": result["card_last4"],
+                        "owner_discord_id": result["owner_discord_id"],
+                        "merchant_name": result["merchant_name"],
+                        "amount_cents": result["amount_cents"],
+                        "currency": "RMD",
+                        "expires_at": result["expires_at"],
+                        "decide_url": f"{base}/v1/cards/challenges/{result['challenge_id']}/decide",
+                    },
+                    request.app[RICS_SECRET_KEY],
+                )
+            )
+    return web.json_response(result)
+
+
+async def _export_statement(request: web.Request) -> web.Response:
+    fmt = (request.query.get("format") or "csv").strip().lower()
+    category = (request.query.get("category") or "all").strip().lower()
+    rows = request.app[STORE_KEY].export_statement_rows(category=category, limit=500)
+    if fmt == "json":
+        return web.json_response({"category": category, "count": len(rows), "rows": rows})
+
+    buf = io.StringIO()
+    fieldnames = ["timestamp", "category", "reference", "counterparty", "amount_rmd", "currency", "status", "memo"]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return web.Response(
+        text=buf.getvalue(),
+        headers={
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": f'attachment; filename="rb-interbank-statement-{category}.csv"',
+        },
+    )
 
 
 def main() -> None:
