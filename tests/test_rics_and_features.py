@@ -1523,5 +1523,38 @@ async def test_card_payouts_and_merchant_refunds(tmp_path):
         assert (await (await client.get(f"/v1/payment-intents/{i2}")).json())["intent"]["status"] == "REFUNDED"
 
 
+async def test_standalone_pages_nav_and_self_serve_merchant_signup(tmp_path):
+    app = create_app(db_path=tmp_path / "standalone.db", enable_scheduler=False)
+    async with TestClient(TestServer(app)) as client:
+        # All standalone pages serve 200 OK with zero DRB cross-links
+        for path in ["/", "/app", "/docs", "/get-started", "/sandbox", "/privacy"]:
+            r = await client.get(path)
+            assert r.status == 200
+            html = await r.text()
+            assert "drb.rbsoft.dev" not in html
+            assert "/nav-auth.js" in html
+
+        r_js = await client.get("/nav-auth.js")
+        assert r_js.status == 200
+        assert "/v1/me" in await r_js.text()
+
+        # Self-serve merchant signup returns one-time rbmk_ API key + 1-line embed snippet
+        r_m = await client.post(
+            "/v1/merchants/signup",
+            json={"merchant_name": "Redmont Exchange", "destination": "DRB:SHOP"},
+        )
+        assert r_m.status == 200
+        md = await r_m.json()
+        assert md["merchant"]["merchant_id"].startswith("mch_")
+        assert md["api_key"].startswith("rbmk_")
+        assert "/embed.js" in md["embed_snippet"]
+
+        # List merchants never exposes raw API key
+        r_list = await client.get("/v1/merchants")
+        assert r_list.status == 200
+        assert md["api_key"] not in await r_list.text()
+
+
+
 
 

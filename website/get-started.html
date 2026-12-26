@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Get Started · Self-Serve Onboarding · RB Interbank</title>
+  <meta name="description" content="Self-serve sign-up and step-by-step onboarding guides for DemocracyCraft merchants, member banks, institutions, and cardholders on RB Interbank." />
+  <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=2" />
+  <script src="/nav-auth.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-logo" href="/" aria-label="RB Interbank Home">
+        <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/app">Console</a>
+        <a href="/get-started" class="is-active">Get Started</a>
+        <a href="/sandbox">Sandbox</a>
+        <a href="/docs">Docs</a>
+        <a id="rb-nav-auth" href="https://api.rbsoft.dev/auth/discord/login?next=https://interbank.rbsoft.dev/get-started" class="nav-portal">Discord Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-wrap">
+    <div class="page-head">
+      <div>
+        <h1>Get Started with RB Interbank</h1>
+        <p class="sub" style="margin:0;">Self-serve onboarding for storefronts, member banks, institutions, and individual users &mdash; live in under 2 minutes.</p>
+      </div>
+      <div class="mode-bar" role="tablist" aria-label="Onboarding Track">
+        <button class="mode-btn active" data-track="merchant" onclick="selectTrack('merchant')">Merchants &amp; Shops</button>
+        <button class="mode-btn" data-track="bank" onclick="selectTrack('bank')">Banks &amp; Institutions</button>
+        <button class="mode-btn" data-track="personal" onclick="selectTrack('personal')">Personal Users</button>
+      </div>
+    </div>
+
+    <!-- TRACK 1: MERCHANTS -->
+    <section id="track-merchant" class="track-pane">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Self-Serve Merchant Sign-Up</h2>
+          <p class="sub">Register your storefront to receive a Merchant API key (<code>rbmk_...</code>) and a ready-to-paste 1-line popup checkout snippet.</p>
+          <form onsubmit="signupMerchant(event)">
+            <div class="field"><label for="ms-name">Store / Business Name</label><input id="ms-name" type="text" maxlength="80" placeholder="Redmont Exchange" required /></div>
+            <div class="field"><label for="ms-dest">Settlement Destination (Bank:Account, @Handle, or Qash)</label><input id="ms-dest" type="text" maxlength="80" placeholder="DRB:SHOP or @YourHandle" required /></div>
+            <div class="field"><label for="ms-wh">Webhook URL (optional, <code>https://</code>)</label><input id="ms-wh" type="url" maxlength="512" placeholder="https://shop.example/webhooks/rb" /></div>
+            <button class="btn" type="submit">Create Merchant Account</button>
+          </form>
+          <div id="ms-res" class="result-box hidden" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="card">
+          <h2>Merchant Integration Guide</h2>
+          <ol style="padding-left:18px;line-height:1.75;color:var(--ink-muted);font-size:0.92rem;">
+            <li><strong style="color:var(--ink);">Create a Checkout Session:</strong> Call <code>POST /v1/payment-intents</code> (or create a Blind Pay Code <code>POST /v1/pay-codes</code> with optional split-settlement).</li>
+            <li><strong style="color:var(--ink);">Drop in 1 Line of HTML:</strong> Paste <code>&lt;script src="https://interbank.rbsoft.dev/embed.js" data-intent="pi_..."&gt;&lt;/script&gt;</code> on your checkout page.</li>
+            <li><strong style="color:var(--ink);">Receive Instant Feedback:</strong> Listen for the <code>rb-interbank:paid</code> browser event AND verify the signed <code>X-Signature</code> webhook on your backend.</li>
+            <li><strong style="color:var(--ink);">Refunds &amp; Cash-Outs:</strong> Refund full or partial orders anytime via <code>POST /v1/refunds</code>, or push withdrawals directly to a user&rsquo;s Debit card via <code>POST /v1/cards/payout</code>.</li>
+          </ol>
+          <div class="row" style="gap:10px;margin-top:16px;flex-wrap:wrap;">
+            <a class="btn btn-sm" href="/sandbox">Try Live Merchant Sandbox &rarr;</a>
+            <a class="btn-ghost btn-sm" href="/docs#embed">Read Full API Docs &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRACK 2: BANKS & INSTITUTIONS -->
+    <section id="track-bank" class="track-pane hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Self-Serve Bank / Institution Enrollment</h2>
+          <p class="sub">Claim a 4-digit BIN prefix (e.g. <code>4100</code>), configure self-service card rules, and receive your Bank API key (<code>rbbk_...</code>).</p>
+          <form onsubmit="signupBank(event)">
+            <div class="row">
+              <div class="field"><label for="bs-code">Bank Code (2-8 chars)</label><input id="bs-code" type="text" maxlength="8" placeholder="PRISM" required /></div>
+              <div class="field" style="flex:2;"><label for="bs-name">Institution Name</label><input id="bs-name" type="text" maxlength="80" placeholder="Prism Bank of Redmont" required /></div>
+            </div>
+            <div class="row">
+              <div class="field"><label for="bs-bin">Preferred 4-Digit BIN (optional)</label><input id="bs-bin" type="text" maxlength="4" placeholder="Auto-assign if blank" /></div>
+              <div class="field"><label for="bs-2fa">Default Card 2FA</label><select id="bs-2fa"><option value="above_threshold" selected>Above Threshold</option><option value="always">Always DM / TOTP</option><option value="off">Off</option></select></div>
+            </div>
+            <div class="field"><label for="bs-wh">Card 2FA / Payout Webhook URL (optional, <code>https://</code>)</label><input id="bs-wh" type="url" maxlength="512" placeholder="https://bank.example/rb/webhook" /></div>
+            <label class="check-row"><input id="bs-ss" type="checkbox" checked /><span>Enable customer self-service virtual RB Cards</span></label>
+            <button class="btn" type="submit">Enroll Institution</button>
+          </form>
+          <div id="bs-res" class="result-box hidden" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="card">
+          <h2>Institution Onboarding Checklist</h2>
+          <ol style="padding-left:18px;line-height:1.75;color:var(--ink-muted);font-size:0.92rem;">
+            <li><strong style="color:var(--ink);">Reserve a BIN Block (Optional):</strong> Authorities or multi-branch banks can hold an entire 4-digit range (e.g. <code>4000&ndash;4099</code>) in <a href="/app#banks" style="color:var(--orange);font-weight:600;">Console &rarr; Banks</a>.</li>
+            <li><strong style="color:var(--ink);">Upload Your Card Design:</strong> Download our <a href="/assets/rb-card-template.svg" download style="color:var(--orange);font-weight:600;">856&times;540 SVG Template</a> and upload your bank&rsquo;s artwork in the Card Design Studio. The EMV chip &amp; <strong>RB</strong> corner mark stay permanently on top.</li>
+            <li><strong style="color:var(--ink);">Wire Discord DM 2FA:</strong> Point your webhook URL at a Discord bot that DMs cardholders <em>Accept / Deny / Freeze</em> buttons on <code>card.2fa_requested</code> events and replies to <code>POST /v1/cards/challenges/{id}/decide</code>.</li>
+            <li><strong style="color:var(--ink);">Accept Pay Codes &amp; RICS v0.2:</strong> Post in-game Pay Code deposits to <code>POST /v1/ingame/deposit</code> and query <code>/.well-known/interbank-processor.json</code> for RICS v0.2 peering.</li>
+          </ol>
+          <div class="row" style="gap:10px;margin-top:16px;flex-wrap:wrap;">
+            <a class="btn btn-sm" href="/app#banks">Open Bank Admin Console &rarr;</a>
+            <a class="btn-ghost btn-sm" href="/assets/rb-card-template.svg" download="rb-card-template.svg">Download Card Template</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRACK 3: PERSONAL USERS -->
+    <section id="track-personal" class="track-pane hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Sign In Once Across All RBSoft Sites</h2>
+          <p class="sub">Sign in with Discord once to stay logged in across <code>interbank.rbsoft.dev</code> and <code>rbsoft.dev</code>. Your saved RB Cards automatically appear inside every merchant checkout popup.</p>
+          <a class="btn" style="background:#5865F2;border-color:#5865F2;" href="https://api.rbsoft.dev/auth/discord/login?next=https://interbank.rbsoft.dev/app#cards">Sign in with Discord</a>
+        </div>
+        <div class="card">
+          <h2>2. Personal Quick-Start</h2>
+          <ol style="padding-left:18px;line-height:1.75;color:var(--ink-muted);font-size:0.92rem;">
+            <li><strong style="color:var(--ink);">Claim Your Universal Handle:</strong> Bind <code>@YourName</code> once so anyone on RB Interbank or Qash can pay you without knowing your bank.</li>
+            <li><strong style="color:var(--ink);">Issue a 12-Digit Card:</strong> Create a self-service debit or single-use burner card from any participating bank.</li>
+            <li><strong style="color:var(--ink);">Set Your Checkout Security:</strong> Choose <code>1-Click Auto</code>, <code>CVV</code>, <code>2FA</code>, or <code>CVV + 2FA</code>, and pair Google Authenticator or NordPass via QR code.</li>
+            <li><strong style="color:var(--ink);">Pay Anywhere:</strong> Pay <code>pay X-AEGAG</code> codes online or in-game via <code>/pay RB &lt;amount&gt;</code> with memo <code>X-AEGAG</code>.</li>
+          </ol>
+          <a class="btn btn-sm" href="/app" style="margin-top:10px;">Open Personal Console &rarr;</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="tribar-rule" aria-hidden="true"><span></span><span></span><span></span></div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="footer-logo" href="https://rbsoft.dev/" aria-label="RBSoft">
+        <img src="/assets/rb-monogram-color.png" alt="RBSoft" />
+      </a>
+      <div class="footer-right">
+        <a href="/privacy">Privacy</a>
+        <a href="/docs">Docs</a>
+        <a href="/sandbox">Sandbox</a>
+        <span>&copy; 2026 RB Interbank</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function selectTrack(name) {
+      document.querySelectorAll('.track-pane').forEach(p => p.classList.add('hidden'));
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.track === name));
+      document.getElementById('track-' + name).classList.remove('hidden');
+    }
+    async function signupMerchant(e) {
+      e.preventDefault();
+      const res = await fetch('/v1/merchants/signup', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          merchant_name: document.getElementById('ms-name').value.trim(),
+          destination: document.getElementById('ms-dest').value.trim(),
+          webhook_url: document.getElementById('ms-wh').value.trim()
+        })
+      });
+      const d = await res.json();
+      const box = document.getElementById('ms-res');
+      box.classList.remove('hidden');
+      if (!res.ok) { box.textContent = d.error; return; }
+      box.innerHTML = `
+        <div><strong>${esc(d.merchant.merchant_name)}</strong> registered (<code>${esc(d.merchant.merchant_id)}</code>)</div>
+        <div style="margin-top:6px;">Merchant API Key (one-time): <code>${esc(d.api_key)}</code></div>
+        <div style="margin-top:8px;font-size:0.8rem;">1-Line Embed:<br><code>${esc(d.embed_snippet)}</code></div>`;
+    }
+    async function signupBank(e) {
+      e.preventDefault();
+      const res = await fetch('/v1/banks/enroll', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          bank_code: document.getElementById('bs-code').value.trim(),
+          bank_name: document.getElementById('bs-name').value.trim(),
+          bin_prefix: document.getElementById('bs-bin').value.trim(),
+          default_twofa_mode: document.getElementById('bs-2fa').value,
+          webhook_url: document.getElementById('bs-wh').value.trim(),
+          allow_self_service_cards: document.getElementById('bs-ss').checked
+        })
+      });
+      const d = await res.json();
+      const box = document.getElementById('bs-res');
+      box.classList.remove('hidden');
+      if (!res.ok) { box.textContent = d.error; return; }
+      box.innerHTML = `
+        <div><strong>${esc(d.bank.bank_name)}</strong> enrolled &middot; Assigned BIN: <code>${esc(d.bank.bin_prefix)}</code></div>
+        <div style="margin-top:6px;">Bank API Key (one-time): <code>${esc(d.api_key)}</code></div>
+        <div style="margin-top:8px;"><a href="/app#banks" style="color:var(--orange);font-weight:600;">Upload Card Design &amp; Issue Cards &rarr;</a></div>`;
+    }
+  </script>
+</body>
+</html>

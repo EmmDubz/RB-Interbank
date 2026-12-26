@@ -448,6 +448,18 @@ class InterbankStore:
                     idempotency_key TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS merchants (
+                    merchant_id TEXT PRIMARY KEY,
+                    merchant_name TEXT NOT NULL,
+                    destination_rail TEXT NOT NULL,
+                    destination_address TEXT NOT NULL,
+                    webhook_url TEXT NOT NULL DEFAULT '',
+                    owner_discord_id TEXT NOT NULL DEFAULT '',
+                    api_key_salt TEXT NOT NULL,
+                    api_key_hash TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ACTIVE',
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS mandates (
                     mandate_id TEXT PRIMARY KEY,
                     merchant_name TEXT NOT NULL,
@@ -4129,5 +4141,67 @@ class InterbankStore:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM refunds ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Self-Serve Merchant Onboarding
+    # ------------------------------------------------------------------
+
+    def register_merchant(
+        self,
+        *,
+        merchant_name: str,
+        destination_rail: str,
+        destination_address: str,
+        webhook_url: str = "",
+        owner_discord_id: str = "",
+    ) -> tuple[dict[str, Any], str]:
+        name = merchant_name.strip()
+        if not name:
+            raise ValueError("merchant_name is required")
+        if not destination_address.strip():
+            raise ValueError("destination is required")
+        mid = f"mch_{secrets.token_hex(8)}"
+        api_key = f"rbmk_{secrets.token_urlsafe(24)}"
+        salt = secrets.token_hex(16)
+        key_hash = _hash_secret(api_key, salt)
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO merchants (
+                    merchant_id, merchant_name, destination_rail, destination_address,
+                    webhook_url, owner_discord_id, api_key_salt, api_key_hash, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+                """,
+                (
+                    mid, name, destination_rail, destination_address.strip(),
+                    webhook_url.strip(), owner_discord_id.strip(), salt, key_hash, now,
+                ),
+            )
+        return (
+            {
+                "merchant_id": mid,
+                "merchant_name": name,
+                "destination_rail": destination_rail,
+                "destination_address": destination_address.strip(),
+                "webhook_url": webhook_url.strip(),
+                "owner_discord_id": owner_discord_id.strip(),
+                "status": "ACTIVE",
+                "created_at": now,
+            },
+            api_key,
+        )
+
+    def list_merchants(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT merchant_id, merchant_name, destination_rail, destination_address,
+                       webhook_url, owner_discord_id, status, created_at
+                FROM merchants ORDER BY created_at DESC LIMIT ?
+                """,
+                (limit,),
             ).fetchall()
         return [dict(r) for r in rows]

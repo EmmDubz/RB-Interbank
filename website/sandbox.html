@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Merchant Sandbox · Live Payment Demo · RB Interbank</title>
+  <meta name="description" content="Try RB Interbank's 1-line popup checkout, 12-digit Debit &amp; Credit test cards, Blind Pay Codes, Merchant Refunds, and Card Payouts in an interactive DemocracyCraft demo storefront." />
+  <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=2" />
+  <script src="/embed.js" defer></script>
+  <script src="/nav-auth.js" defer></script>
+  <style>
+    .sb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; margin-bottom: 24px; }
+    .sb-product { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+    .sb-price { font-family: 'Archivo', sans-serif; font-style: italic; font-weight: 800; font-size: 1.55rem; color: var(--ink); }
+    .sb-log { background: var(--espresso); color: #F5EFE6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; padding: 14px; border-radius: 10px; max-height: 280px; overflow-y: auto; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-logo" href="/" aria-label="RB Interbank Home">
+        <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/app">Console</a>
+        <a href="/get-started">Get Started</a>
+        <a href="/sandbox" class="is-active">Sandbox</a>
+        <a href="/docs">Docs</a>
+        <a id="rb-nav-auth" href="https://api.rbsoft.dev/auth/discord/login?next=https://interbank.rbsoft.dev/sandbox" class="nav-portal">Discord Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-wrap">
+    <div class="page-head">
+      <div>
+        <h1>Redmont Demo Goods <span class="badge badge-amber" style="vertical-align:middle;margin-left:6px;">LIVE SANDBOX</span></h1>
+        <p class="sub" style="margin:0;">Example merchant storefront powered by <code>/embed.js</code>, Blind Pay Codes, Refunds, and Card Payouts.</p>
+      </div>
+      <div class="row" style="gap:8px;">
+        <button class="btn" type="button" onclick="setupSandboxCards(this)">1. Provision Test Cards</button>
+        <a class="btn-ghost btn-sm" href="/get-started">Build Your Own &rarr;</a>
+      </div>
+    </div>
+
+    <div id="sb-cards-banner" class="card hidden" style="margin-bottom:20px;">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <h2 style="margin:0;">Your Sandbox Test Cards (Ready to Copy &amp; Pay)</h2>
+        <button class="btn-ghost btn-sm" type="button" onclick="testDebitPayout(this)">Test R$ 75.00 Cashout to Debit Card</button>
+      </div>
+      <div id="sb-cards-grid" class="grid-2"></div>
+    </div>
+
+    <div class="sb-grid">
+      <div class="sb-product">
+        <div>
+          <span class="badge badge-rb">Instant Checkout</span>
+          <h2 style="margin:10px 0 4px;">Diamond Block Stack</h2>
+          <p class="sub" style="margin:0 0 10px;">64x Diamond Blocks delivered in-game to Reveille Plaza.</p>
+          <div class="sb-price">R$ 150.00</div>
+        </div>
+        <div style="display:grid;gap:8px;">
+          <button class="btn" type="button" onclick="buyWithPopup('Diamond Block Stack', 15000, this)">Pay with RB Popup</button>
+          <button class="btn-ghost btn-sm" type="button" onclick="buyWithPayCode('Diamond Block Stack', 15000, this)">Generate Blind Pay Code</button>
+        </div>
+      </div>
+
+      <div class="sb-product">
+        <div>
+          <span class="badge badge-code">2FA Trigger Demo</span>
+          <h2 style="margin:10px 0 4px;">Commercial Plot Deed</h2>
+          <p class="sub" style="margin:0 0 10px;">High-value purchase (&gt; R$ 500) that triggers the 2FA step-up flow.</p>
+          <div class="sb-price">R$ 1,250.00</div>
+        </div>
+        <div style="display:grid;gap:8px;">
+          <button class="btn" type="button" onclick="buyWithPopup('Commercial Plot Deed', 125000, this)">Pay with RB Popup</button>
+          <button class="btn-ghost btn-sm" type="button" onclick="buyWithPayCode('Commercial Plot Deed', 125000, this)">Generate Blind Pay Code</button>
+        </div>
+      </div>
+
+      <div class="sb-product">
+        <div>
+          <span class="badge badge-amber">Small Order</span>
+          <h2 style="margin:10px 0 4px;">Redmont Cloud Hosting</h2>
+          <p class="sub" style="margin:0 0 10px;">1-month storefront server tier with instant activation.</p>
+          <div class="sb-price">R$ 50.00</div>
+        </div>
+        <div style="display:grid;gap:8px;">
+          <button class="btn" type="button" onclick="buyWithPopup('Redmont Cloud Hosting', 5000, this)">Pay with RB Popup</button>
+          <button class="btn-ghost btn-sm" type="button" onclick="buyWithPayCode('Redmont Cloud Hosting', 5000, this)">Generate Blind Pay Code</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Merchant Order Feed (Live Callbacks &amp; Refunds)</h2>
+        <p class="sub">When a customer finishes paying in the popup, the merchant page receives instant <code>postMessage</code> confirmation and can refund in 1 click.</p>
+        <div id="sb-orders"><p class="sub" style="margin:0;">Click any product above to run a live checkout.</p></div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <h2 style="margin:0;">Live API Inspector</h2>
+          <button class="btn-ghost btn-sm" type="button" onclick="document.getElementById('sb-log').textContent=''">Clear</button>
+        </div>
+        <div id="sb-log" class="sb-log">Ready. Click "1. Provision Test Cards" or any product button to watch real RB Interbank API calls...</div>
+      </div>
+    </div>
+  </main>
+
+  <div class="tribar-rule" aria-hidden="true"><span></span><span></span><span></span></div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="footer-logo" href="https://rbsoft.dev/" aria-label="RBSoft">
+        <img src="/assets/rb-monogram-color.png" alt="RBSoft" />
+      </a>
+      <div class="footer-right">
+        <a href="/privacy">Privacy</a>
+        <a href="/docs">Docs</a>
+        <a href="/get-started">Get Started</a>
+        <span>&copy; 2026 RB Interbank</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    let sandboxDebit = null;
+    let sandboxCredit = null;
+    const orders = [];
+
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function fmtRmd(c) { return 'R$ ' + (Number(c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+    function logApi(title, obj) {
+      const el = document.getElementById('sb-log');
+      const line = `[${new Date().toLocaleTimeString()}] ${title}\n${JSON.stringify(obj, null, 2)}\n\n`;
+      el.textContent = line + el.textContent;
+    }
+
+    async function setupSandboxCards(btn) {
+      btn.disabled = true;
+      btn.textContent = 'Provisioning...';
+      try {
+        // Ensure SBOX bank exists
+        const bRes = await fetch('/v1/banks/enroll', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ bank_code: 'SBOX', bank_name: 'Sandbox Reserve Bank', allow_self_service_cards: true, default_twofa_mode: 'above_threshold' })
+        });
+        const bData = await bRes.json();
+        logApi('POST /v1/banks/enroll (SBOX)', bData);
+
+        const dRes = await fetch('/v1/cards/issue', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ bank_code: 'SBOX', account_id: 'SBOX-DEMO', cardholder_name: 'Sandbox Shopper', card_type: 'debit', per_tx_limit_cents: 500000, daily_limit_cents: 1000000, require_3ds_above_cents: 50000, twofa_mode: 'above_threshold' })
+        });
+        sandboxDebit = await dRes.json();
+        logApi('POST /v1/cards/issue (Debit)', { card_id: sandboxDebit.card?.card_id, masked: sandboxDebit.card?.masked_pan });
+
+        const cRes = await fetch('/v1/cards/issue', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ bank_code: 'SBOX', account_id: 'SBOX-CREDIT', cardholder_name: 'Sandbox Shopper', card_type: 'credit', credit_limit_cents: 250000, apr_bps: 1800, per_tx_limit_cents: 250000, daily_limit_cents: 500000, require_3ds_above_cents: 50000, twofa_mode: 'above_threshold' })
+        });
+        sandboxCredit = await cRes.json();
+        logApi('POST /v1/cards/issue (Credit)', { card_id: sandboxCredit.card?.card_id, limit: sandboxCredit.card?.credit_limit_cents });
+
+        const banner = document.getElementById('sb-cards-banner');
+        banner.classList.remove('hidden');
+        document.getElementById('sb-cards-grid').innerHTML = [sandboxDebit, sandboxCredit].filter(x => x && x.card).map(x => `
+          <div class="result-box" style="margin:0;">
+            <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+              <strong>${esc(x.card.card_type.toUpperCase())} CARD</strong>
+              <span class="badge ${x.card.card_type === 'credit' ? 'badge-amber' : 'badge-rb'}">${esc(x.card.bank_code)}</span>
+            </div>
+            <div>PAN: <code>${esc(x.one_time_credentials.card_number)}</code></div>
+            <div>Expiry: <code>${esc(x.one_time_credentials.expiry)}</code> &middot; CVV: <code>${esc(x.one_time_credentials.cvv)}</code></div>
+          </div>`).join('');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Re-Provision Test Cards';
+      }
+    }
+
+    function renderOrders() {
+      const wrap = document.getElementById('sb-orders');
+      if (!orders.length) return;
+      wrap.innerHTML = orders.map((o, idx) => `
+        <div class="result-box" style="margin-top:8px;">
+          <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div><strong>${esc(o.item)}</strong> &middot; ${fmtRmd(o.amount_cents)} <span class="badge ${o.status === 'PAID' ? 'badge-rb' : (o.status === 'REFUNDED' ? 'badge-red' : 'badge-amber')}">${esc(o.status)}</span></div>
+            <div class="row" style="gap:6px;">
+              ${o.status === 'PAID' ? `<button class="btn-ghost btn-sm" type="button" onclick="refundOrder(${idx})">Refund Customer</button>` : ''}
+            </div>
+          </div>
+          <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:4px;">ID: <code>${esc(o.id)}</code>${o.tx_ref ? ` &middot; Ref: <code>${esc(o.tx_ref)}</code>` : ''}${o.ingame ? `<br>In-Game: <code>${esc(o.ingame)}</code>` : ''}</div>
+        </div>`).join('');
+    }
+
+    async function buyWithPopup(item, amountCents, btn) {
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/payment-intents', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ merchant_name: 'Redmont Demo Goods', amount_cents: amountCents, destination: 'SBOX:MERCHANT', memo: item })
+        });
+        const d = await res.json();
+        logApi('POST /v1/payment-intents', d.intent);
+        const order = { type: 'intent', id: d.intent.intent_id, item, amount_cents: amountCents, status: 'OPEN', tx_ref: '' };
+        orders.unshift(order);
+        renderOrders();
+        window.RBInterbank.checkout({
+          intentId: d.intent.intent_id,
+          onPaid: (info) => {
+            order.status = 'PAID';
+            order.tx_ref = info.tx_ref || '';
+            logApi('postMessage rb_interbank.paid (Merchant Notified!)', info);
+            renderOrders();
+          }
+        });
+      } finally { btn.disabled = false; }
+    }
+
+    async function buyWithPayCode(item, amountCents, btn) {
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/pay-codes', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ payee_name: 'Redmont Demo Goods', payee_type: 'business', destination: 'SBOX:MERCHANT', amount_cents: amountCents, memo: item })
+        });
+        const d = await res.json();
+        const pc = d.pay_code;
+        logApi('POST /v1/pay-codes', pc);
+        const order = { type: 'pay_code', id: pc.code, item, amount_cents: amountCents, status: 'OPEN', tx_ref: '', ingame: `/pay RB ${(amountCents / 100).toFixed(2)} (memo: ${pc.code})` };
+        orders.unshift(order);
+        renderOrders();
+        window.RBInterbank.checkout({
+          payCode: pc.code,
+          onPaid: (info) => {
+            order.status = 'PAID';
+            order.tx_ref = info.tx_ref || '';
+            logApi('postMessage rb_interbank.paid (Pay Code Settled!)', info);
+            renderOrders();
+          }
+        });
+      } finally { btn.disabled = false; }
+    }
+
+    async function refundOrder(idx) {
+      const o = orders[idx];
+      const payload = o.type === 'intent' ? { intent_id: o.id, reason: 'Sandbox demo refund' } : { pay_code: o.id, reason: 'Sandbox demo refund' };
+      const res = await fetch('/v1/refunds', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+      const d = await res.json();
+      logApi('POST /v1/refunds', d);
+      if (res.ok) { o.status = 'REFUNDED'; renderOrders(); }
+    }
+
+    async function testDebitPayout(btn) {
+      if (!sandboxDebit || !sandboxDebit.card) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/v1/cards/payout', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ card_id: sandboxDebit.card.card_id, amount_cents: 7500, source_name: 'Redmont Demo Goods Cashout' })
+        });
+        logApi('POST /v1/cards/payout (R$ 75.00 -> Debit Card)', await res.json());
+      } finally { btn.disabled = false; }
+    }
+  </script>
+</body>
+</html>

@@ -17,6 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css?v=2" />
   <script src="/embed.js" defer></script>
+  <script src="/nav-auth.js" defer></script>
   <script>
     (function () {
       try {
@@ -35,9 +36,10 @@
       </a>
       <nav class="site-nav" aria-label="Primary">
         <a href="/app" class="is-active">Console</a>
-        <a href="https://drb.rbsoft.dev">De Ruyter</a>
-        <a href="https://api.rbsoft.dev/docs/interbank">Docs</a>
-        <a href="https://api.rbsoft.dev/portal/interbank" class="nav-portal">Portal</a>
+        <a href="/get-started">Get Started</a>
+        <a href="/sandbox">Sandbox</a>
+        <a href="/docs">Docs</a>
+        <a id="rb-nav-auth" href="https://api.rbsoft.dev/auth/discord/login?next=https://interbank.rbsoft.dev/app" class="nav-portal">Discord Login</a>
         <button class="theme-btn" type="button" onclick="toggleConsoleTheme()" title="Toggle console theme" aria-label="Toggle light or dark console theme">
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
           <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>

@@ -434,6 +434,10 @@ def create_app(
     app.router.add_post("/v1/refunds", _create_refund)
     app.router.add_get("/v1/refunds", _list_refunds)
 
+    # Self-Serve Merchant Onboarding
+    app.router.add_post("/v1/merchants/signup", _merchant_signup)
+    app.router.add_get("/v1/merchants", _list_merchants)
+
     # Hosted Checkout Pages (Merchant Intent + Blind Pay Code)
     app.router.add_get("/pay/code/{code}", _checkout_page)
     app.router.add_get("/pay/{intent_id}", _checkout_page)
@@ -441,9 +445,13 @@ def create_app(
     if WEBSITE.is_dir():
         app.router.add_get("/", _index)
         app.router.add_get("/app", _console_page)
+        app.router.add_get("/docs", _docs_page)
+        app.router.add_get("/get-started", _get_started_page)
+        app.router.add_get("/sandbox", _sandbox_page)
         app.router.add_get("/privacy", _privacy_page)
         app.router.add_get("/styles.css", _styles)
         app.router.add_get("/embed.js", _embed_js)
+        app.router.add_get("/nav-auth.js", _nav_auth_js)
         assets = WEBSITE / "assets"
         if assets.is_dir():
             app.router.add_static("/assets", assets)
@@ -539,6 +547,34 @@ async def _privacy_page(_request: web.Request) -> web.FileResponse:
     raise web.HTTPNotFound()
 
 
+async def _docs_page(_request: web.Request) -> web.FileResponse:
+    p = WEBSITE / "docs.html"
+    if p.is_file():
+        return web.FileResponse(p)
+    raise web.HTTPNotFound()
+
+
+async def _get_started_page(_request: web.Request) -> web.FileResponse:
+    p = WEBSITE / "get-started.html"
+    if p.is_file():
+        return web.FileResponse(p)
+    raise web.HTTPNotFound()
+
+
+async def _sandbox_page(_request: web.Request) -> web.FileResponse:
+    p = WEBSITE / "sandbox.html"
+    if p.is_file():
+        return web.FileResponse(p)
+    raise web.HTTPNotFound()
+
+
+async def _nav_auth_js(_: web.Request) -> web.FileResponse:
+    return web.FileResponse(
+        WEBSITE / "nav-auth.js",
+        headers={"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=300"},
+    )
+
+
 async def _robots_txt(request: web.Request) -> web.Response:
     base = _public_base_url(request)
     body = (
@@ -556,7 +592,7 @@ async def _robots_txt(request: web.Request) -> web.Response:
 
 async def _sitemap_xml(request: web.Request) -> web.Response:
     base = _public_base_url(request)
-    urls = [f"{base}/", f"{base}/app", f"{base}/privacy"]
+    urls = [f"{base}/", f"{base}/app", f"{base}/docs", f"{base}/get-started", f"{base}/sandbox", f"{base}/privacy"]
     items = "".join(f"<url><loc>{html.escape(u)}</loc></url>" for u in urls)
     body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
     return web.Response(text=body, content_type="application/xml")
@@ -2737,6 +2773,44 @@ async def _create_refund(request: web.Request) -> web.Response:
 
 async def _list_refunds(request: web.Request) -> web.Response:
     return web.json_response({"refunds": request.app[STORE_KEY].list_refunds()})
+
+
+async def _merchant_signup(request: web.Request) -> web.Response:
+    body = await request.json()
+    store = request.app[STORE_KEY]
+    dest_raw = _bound_str(body.get("destination"), 80)
+    if not dest_raw:
+        return web.json_response({"error": "destination (e.g. DRB:SHOP or @Handle) is required"}, status=400)
+    try:
+        safe_wh = _validate_safe_https_url(str(body.get("webhook_url") or ""), field_name="webhook_url")
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    rail, addr = _resolve_destination(store, dest_raw)
+    user = _verify_rbsoft_session(request)
+    owner_id = str(user["id"]) if user else _bound_str(body.get("owner_discord_id"), 32)
+    try:
+        merchant, api_key = store.register_merchant(
+            merchant_name=_bound_str(body.get("merchant_name"), 80),
+            destination_rail=rail,
+            destination_address=addr,
+            webhook_url=safe_wh,
+            owner_discord_id=owner_id,
+        )
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    base = _public_base_url(request)
+    return web.json_response(
+        {
+            "merchant": merchant,
+            "api_key": api_key,
+            "embed_snippet": f'<script src="{base}/embed.js" data-intent="pi_YOUR_INTENT_ID" data-label="Pay {merchant["merchant_name"]}"></script>',
+            "notice": "Store your merchant API key securely now — it is hashed at rest and shown only once.",
+        }
+    )
+
+
+async def _list_merchants(request: web.Request) -> web.Response:
+    return web.json_response({"merchants": request.app[STORE_KEY].list_merchants()})
 
 
 async def _export_statement(request: web.Request) -> web.Response:

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>API Documentation · RB Interbank</title>
+  <meta name="description" content="Standalone developer documentation for RB Interbank &amp; RICS v0.2: 1-line popup checkout, 12-digit Debit &amp; Credit Cards, Card Payouts, Refunds, Blind Pay Codes, Mandates, Escrow, and In-Game /pay RB." />
+  <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=2" />
+  <script src="/nav-auth.js" defer></script>
+  <style>
+    .docs-shell { max-width: 1120px; margin: 0 auto; padding: 36px 24px 72px; display: grid; grid-template-columns: 230px 1fr; gap: 36px; align-items: start; }
+    .docs-toc { position: sticky; top: 88px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 16px; }
+    .docs-toc h3 { font-family: 'Archivo', sans-serif; font-style: italic; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); margin: 14px 0 6px; }
+    .docs-toc h3:first-child { margin-top: 0; }
+    .docs-toc a { display: block; padding: 5px 8px; border-radius: 6px; font-size: 0.85rem; color: var(--ink); text-decoration: none; }
+    .docs-toc a:hover { background: var(--surface-2); color: var(--orange); }
+    .docs-body h1 { font-family: 'Archivo', sans-serif; font-style: italic; font-weight: 800; font-size: 2.2rem; margin: 0 0 8px; }
+    .docs-body h2 { font-family: 'Archivo', sans-serif; font-style: italic; font-weight: 700; font-size: 1.35rem; margin: 36px 0 10px; padding-top: 20px; border-top: 1px solid var(--rule); }
+    .docs-body p, .docs-body li { font-size: 0.94rem; line-height: 1.65; color: var(--ink-muted); }
+    .docs-body strong { color: var(--ink); }
+    .ep-bar { display: flex; align-items: center; gap: 10px; background: var(--espresso); color: var(--ink-light); padding: 10px 14px; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84rem; margin: 10px 0 14px; overflow-x: auto; }
+    .ep-m { font-weight: 800; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.04em; }
+    .ep-get { background: rgba(46,125,82,0.28); color: #8AE0B0; }
+    .ep-post { background: rgba(242,100,25,0.28); color: #FFAF82; }
+    .ep-patch { background: rgba(246,174,45,0.28); color: #FFD97D; }
+    .docs-body pre { background: var(--espresso); color: #F5EFE6; padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 0.82rem; line-height: 1.55; margin: 12px 0; }
+    @media (max-width: 820px) { .docs-shell { grid-template-columns: 1fr; } .docs-toc { position: static; } }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-logo" href="/" aria-label="RB Interbank Home">
+        <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/app">Console</a>
+        <a href="/get-started">Get Started</a>
+        <a href="/sandbox">Sandbox</a>
+        <a href="/docs" class="is-active">Docs</a>
+        <a id="rb-nav-auth" href="https://api.rbsoft.dev/auth/discord/login?next=https://interbank.rbsoft.dev/docs" class="nav-portal">Discord Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="docs-shell">
+    <aside class="docs-toc" aria-label="Documentation Navigation">
+      <h3>Start Here</h3>
+      <a href="#overview">Overview &amp; Base URL</a>
+      <a href="#auth">Auth &amp; Signatures</a>
+      <a href="#embed">1-Line Checkout Popup</a>
+      <h3>Payments</h3>
+      <a href="#pay-codes">Blind Pay Codes &amp; Splits</a>
+      <a href="#ingame">In-Game /pay RB Bridge</a>
+      <a href="#refunds">Merchant Refunds</a>
+      <a href="#payouts">Card Payouts (Withdrawals)</a>
+      <a href="#mandates">Direct Debit Mandates</a>
+      <a href="#escrow">Escrow (E-XXXXX)</a>
+      <h3>Cards &amp; Banks</h3>
+      <a href="#cards">Debit &amp; Credit Cards</a>
+      <a href="#saved-cards">Discord 1-Click Cards</a>
+      <a href="#designs">Custom Card Designs</a>
+      <a href="#totp">Authenticator &amp; DM 2FA</a>
+      <a href="#rics">RICS v0.2 Interop</a>
+      <a href="#exports">Statement Exports</a>
+    </aside>
+
+    <article class="docs-body">
+      <h1>RB Interbank API Documentation</h1>
+      <p style="font-size:1rem;">Complete reference for the <strong>RB Interbank</strong> payment network and <strong>RICS v0.2</strong> compatibility standard. Base URL: <code>https://interbank.rbsoft.dev</code></p>
+      <div class="row" style="gap:10px;margin:16px 0 8px;flex-wrap:wrap;">
+        <a class="btn btn-sm" href="/get-started">Self-Serve Onboarding &rarr;</a>
+        <a class="btn-ghost btn-sm" href="/sandbox">Try Live Merchant Sandbox &rarr;</a>
+        <a class="btn-ghost btn-sm" href="/.well-known/interbank-processor.json" target="_blank">Discovery Manifest</a>
+      </div>
+
+      <h2 id="overview">Overview &amp; Base URL</h2>
+      <p>RB Interbank is a zero-custody, zero-fee interbank network for DemocracyCraft banks, merchants, and players. All money amounts are integer <strong>cents</strong> in <code>RMD</code> (e.g. <code>25000</code> = <code>R$ 250.00</code>). Addresses normalize four formats automatically: <code>BANK:ACCOUNT</code>, <code>@handle</code>, 14-char Qash routing numbers, and blind Pay Codes (<code>pay X-XXXXX</code>).</p>
+
+      <h2 id="auth">Auth, Headers &amp; Signatures</h2>
+      <ul>
+        <li><strong>Member Banks:</strong> Pass <code>X-RB-Bank-Key: rbbk_...</code> (issued once via <code>POST /v1/banks/enroll</code>).</li>
+        <li><strong>Merchants:</strong> Pass <code>X-RB-Merchant-Key: rbmk_...</code> (issued once via <code>POST /v1/merchants/signup</code>).</li>
+        <li><strong>RICS v0.2 &amp; Webhooks:</strong> Signed with <code>X-Signature: t=&lt;unix_ms&gt;,s=&lt;hmac_sha256&gt;</code> over <code>&lt;unix_ms&gt;.&lt;raw_body&gt;</code> (&plusmn;5 min replay window).</li>
+        <li><strong>Idempotency:</strong> Pass <code>Idempotency-Key</code> header on transfers, mandate charges, card payouts, and refunds.</li>
+      </ul>
+
+      <h2 id="embed">1-Line Drop-In Checkout Popup</h2>
+      <div class="ep-bar"><span class="ep-m ep-get">GET</span><span>/embed.js</span></div>
+      <p>Create a Payment Intent via <code>POST /v1/payment-intents</code>, then drop a single script tag on your storefront. Card credentials stay strictly inside the isolated <code>interbank.rbsoft.dev</code> popup window and never touch your DOM.</p>
+      <pre><code>&lt;script src="https://interbank.rbsoft.dev/embed.js"
+        data-intent="pi_1234567890abcdef"
+        data-label="Pay R$ 150.00 with RB Interbank"&gt;&lt;/script&gt;
+
+&lt;script&gt;
+  window.addEventListener('rb-interbank:paid', (e) =&gt; {
+    console.log('Paid!', e.detail.tx_ref, e.detail.amount_cents);
+  });
+&lt;/script&gt;</code></pre>
+
+      <h2 id="pay-codes">Blind Pay Codes &amp; Split-Settlement</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/pay-codes</span></div>
+      <p>Generates a short code like <code>X-AEGAG</code> (<code>pay X-AEGAG</code>) that shows payers only your name and exact amount while keeping your receiving bank hidden. Optionally include <code>splits</code> (<code>percent_bps</code> summing to <code>10000</code>, or fixed <code>amount_cents</code>) to split incoming revenue automatically.</p>
+
+      <h2 id="ingame">In-Game <code>/pay RB</code> Bridge</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/ingame/deposit</span></div>
+      <p>Players can pay any Pay Code or Universal Handle directly in DemocracyCraft with <code>/pay RB &lt;amount&gt;</code> and memo <code>X-AEGAG</code> (or <code>@handle</code>). RBSoft&rsquo;s registered firm <code>RB</code> resolves the code, applies splits, and forwards funds to the recipient&rsquo;s bank. Participating member banks can also post their own in-game deposits to this endpoint (idempotent on <code>dc_txn_id</code>).</p>
+
+      <h2 id="refunds">Merchant Refunds (Full &amp; Partial)</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/refunds</span></div>
+      <p>Refund any paid <code>intent_id</code> or <code>pay_code</code> (omit <code>amount_cents</code> for a full refund, or specify a partial amount). Refunds automatically credit the customer&rsquo;s Debit card account, reduce a Credit card&rsquo;s owed balance, or return to the original payer account.</p>
+      <pre><code>curl -X POST https://interbank.rbsoft.dev/v1/refunds \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ref_order_1042" \
+  -d '{"intent_id": "pi_...", "amount_cents": 5000, "reason": "Returned item"}'</code></pre>
+
+      <h2 id="payouts">Card Payouts (Withdraw to Card)</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/cards/payout</span></div>
+      <p>Services can push cash-outs directly into a user&rsquo;s 12-digit <strong>Debit</strong> RB Card (crediting their linked bank account). Withdrawals into <strong>Credit</strong> cards are rejected with <code>403</code> by default; pass <code>"allow_credit_paydown": true</code> to pay down an owed credit balance (capped strictly at <code>balance_used_cents</code>).</p>
+
+      <h2 id="mandates">Direct Debit &amp; Subscription Mandates</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/mandates</span></div>
+      <p>Create a capped recurring mandate (<code>PENDING_APPROVAL</code>). Once approved by the customer (<code>POST /v1/mandates/{id}/approve</code>), charge idempotently via <code>POST /v1/mandates/{id}/charge</code>. Customers can revoke in 1 click via <code>POST /v1/mandates/{id}/revoke</code>.</p>
+
+      <h2 id="escrow">Buyer-Protected Escrow (<code>E-XXXXX</code>)</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/escrows</span></div>
+      <p>State machine: <code>OPEN</code> &rarr; <code>POST /fund</code> &rarr; <code>POST /release</code> (to seller) or <code>POST /dispute</code> &rarr; <code>POST /refund</code> (back to buyer).</p>
+
+      <h2 id="cards">Debit &amp; Credit 12-Digit RB Cards &amp; BIN Holds</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/cards/issue</span></div>
+      <p>Enrolled banks receive a 4-digit BIN (or reserve ranges via <code>POST /v1/bins/hold</code>) and issue Luhn-valid 12-digit <code>debit</code> or revolving <code>credit</code> cards (<code>credit_limit_cents</code>, <code>apr_bps</code>, <code>billing_cycle_day</code>). Full PAN and CVV are shown once and stored solely as HMAC-SHA256 + PBKDF2 hashes. Repay credit balances via <code>POST /v1/cards/{id}/repay</code> and fetch statements at <code>GET /v1/cards/{id}/statement</code>.</p>
+
+      <h2 id="saved-cards">Discord Sign-In &amp; 1-Click Saved Cards</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/cards/tokenize-saved</span></div>
+      <p>Signing in with Discord sets a shared <code>rbsoft_session</code> cookie across <code>*.rbsoft.dev</code>. Inside the checkout popup, users see all their active RB Cards and authorize according to their chosen <code>checkout_security_mode</code> (<code>PATCH /v1/me/preferences</code>): <code>auto</code> (1-click), <code>cvv</code>, <code>2fa</code>, or <code>cvv_and_2fa</code>.</p>
+
+      <h2 id="designs">Custom Bank Card Designs</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/banks/{bank_code}/card-design</span></div>
+      <p>Upload an ISO ID-1 <code>856&times;540</code> PNG, JPEG, or WebP (max 1.5 MB). RB Interbank permanently overlays the Silver/Gold EMV chip, contactless icon, and bottom-right <strong>RB</strong> mark. <a href="/assets/rb-card-template.svg" download style="color:var(--orange);font-weight:600;">Download SVG Template &rarr;</a></p>
+
+      <h2 id="totp">Authenticator App (TOTP) &amp; Discord DM 2FA</h2>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/2fa/totp/enroll</span></div>
+      <p>Returns an inline QR SVG and Base32 secret for Google Authenticator, NordPass, Authy, or 1Password (RFC 6238). Confirm via <code>POST /v1/2fa/totp/confirm</code>. Issuing banks can also receive signed <code>card.2fa_requested</code> webhooks for Discord DM Accept/Deny buttons.</p>
+
+      <h2 id="rics">RICS v0.2 Interoperability</h2>
+      <div class="ep-bar"><span class="ep-m ep-get">GET</span><span>/v1/compat/handles/{handle}</span></div>
+      <div class="ep-bar"><span class="ep-m ep-post">POST</span><span>/v1/compat/transfers</span></div>
+      <p>Live authoritative handle resolution (no routing caches), 15-minute opaque <code>routing_token</code>s, <code>300 ambiguous_identity</code> disambiguation, and linked counter-transfer reversals.</p>
+
+      <h2 id="exports">CSV &amp; JSON Statement Exports</h2>
+      <div class="ep-bar"><span class="ep-m ep-get">GET</span><span>/v1/statements/export?format=csv&amp;category=all</span></div>
+      <p>Export payment intents, pay codes, card authorizations, card payouts, refunds, mandates, escrows, payroll, and standing orders in CSV or JSON.</p>
+    </article>
+  </main>
+
+  <div class="tribar-rule" aria-hidden="true"><span></span><span></span><span></span></div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="footer-logo" href="https://rbsoft.dev/" aria-label="RBSoft">
+        <img src="/assets/rb-monogram-color.png" alt="RBSoft" />
+      </a>
+      <div class="footer-right">
+        <a href="/privacy">Privacy</a>
+        <a href="/docs">Docs</a>
+        <a href="/sandbox">Sandbox</a>
+        <span>&copy; 2026 RB Interbank</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
