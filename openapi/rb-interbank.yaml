@@ -1,122 +1,256 @@
 openapi: 3.1.0
 info:
-  title: RB Interbank
-  version: 0.1.0
+  title: RB Interbank & RICS v0.2 API
+  version: 0.2.0
   description: |
-    Three signed endpoints on the bank. The hub fans out search and
-    coordinates settlement. Python banks should use the SDK instead of
-    writing this by hand.
+    RB Interbank hosted hub, Redmont Interbank Compatibility Standard (RICS v0.2)
+    interoperability endpoints, Blind Pay Codes, Automated Schedules & Payroll,
+    and Anti-Skimming 12-Digit RB Cards.
 servers:
-  - url: https://your-bank.example/rb/v1
+  - url: https://interbank.rbsoft.dev
 paths:
-  /lookup:
-    post:
-      summary: Search this bank for payees
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [query]
-              properties:
-                query:
-                  type: string
-                  examples: [MDBZ, DRB-MDBZ, Matth]
+  /.well-known/interbank-processor.json:
+    get:
+      summary: RICS v0.2 processor discovery manifest
       responses:
         "200":
-          description: Zero or more clickable payees
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  payees:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Payee"
-  /debit:
-    post:
-      summary: Take funds off the sending customer (idempotent)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [transfer]
-              properties:
-                transfer:
-                  $ref: "#/components/schemas/Transfer"
+          description: Discovery JSON manifest
+  /v1/compat/handles/{handle}:
+    get:
+      summary: Live authoritative handle lookup (RICS v0.2 §4.1)
+      parameters:
+        - name: handle
+          in: path
+          required: true
+          schema: { type: string }
+        - name: blind
+          in: query
+          schema: { type: boolean }
       responses:
         "200":
-          description: Debit applied or already applied
-  /credit:
+          description: Resolved party + opaque routing_token
+        "300":
+          description: Ambiguous identity fallback with safe candidate list
+        "404":
+          description: identity_not_found
+  /v1/compat/transfers:
     post:
-      summary: Release held funds onto the receiving customer (idempotent)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [transfer]
-              properties:
-                transfer:
-                  $ref: "#/components/schemas/Transfer"
+      summary: Execute cross-processor transfer or linked reversal (RICS v0.2 §5.1)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Signature
+          in: header
+          schema: { type: string }
       responses:
         "200":
-          description: Credit applied or already applied
-components:
-  schemas:
-    Payee:
-      type: object
-      required: [bank, account, name]
-      properties:
-        bank:
-          type: string
-          examples: [DRB]
-        account:
-          type: string
-          examples: [DRB-MDBZ]
-        display_account:
-          type: string
-          examples: [MDBZ]
-        name:
-          type: string
-        account_type:
-          type: string
-        match_reason:
-          type: string
-          enum: [ticker, alias, minecraft, discord, name]
-        verified:
-          type: boolean
-    Transfer:
-      type: object
-      required:
-        [transfer_id, from_bank, from_account, to_bank, to_account, amount_cents]
-      properties:
-        transfer_id:
-          type: string
-        from_bank:
-          type: string
-        from_account:
-          type: string
-        to_bank:
-          type: string
-        to_account:
-          type: string
-        amount_cents:
-          type: integer
-        memo:
-          type: string
-        dc_txn_id:
-          type: string
-  securitySchemes:
-    rbSignature:
-      type: apiKey
-      in: header
-      name: X-RB-Signature
-      description: t=<unix>,v1=<hmac-sha256 of timestamp + '.' + raw body>
-security:
-  - rbSignature: []
+          description: Settled transfer response
+        "401":
+          description: invalid_signature
+        "409":
+          description: idempotency_conflict or ambiguous_identity
+  /v1/compat/transfers/{transfer_id}:
+    get:
+      summary: Poll transfer finality status
+      parameters:
+        - name: transfer_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Transfer status object
+  /v1/compat/webhook:
+    post:
+      summary: Receive signed RICS v0.2 webhook events with X-Event-Id deduplication
+      responses:
+        "200":
+          description: Event accepted or deduplicated
+  /v1/pay-codes:
+    get:
+      summary: List blind Pay Codes
+      responses:
+        "200": { description: Pay code list (blind view) }
+    post:
+      summary: Create a blind Pay Code (e.g. X-AEGAG)
+      responses:
+        "200": { description: Created pay code with pay_command and pay_url }
+  /v1/pay-codes/{code}:
+    get:
+      summary: Preview a blind Pay Code (hides destination bank & account)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Blind payee name and amount }
+  /v1/pay-codes/{code}/confirm:
+    post:
+      summary: Confirm and settle a blind Pay Code via account or hosted RB Card token
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Payment confirmed }
+  /v1/schedules:
+    get:
+      summary: List automated standing order schedules
+      responses:
+        "200": { description: Schedule list }
+    post:
+      summary: Create an automated recurring payment schedule
+      responses:
+        "200": { description: Created schedule }
+  /v1/schedules/{schedule_id}/run:
+    post:
+      summary: Execute a scheduled transfer immediately
+      parameters:
+        - name: schedule_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Schedule run receipt }
+  /v1/payroll:
+    get:
+      summary: List payroll rosters
+      responses:
+        "200": { description: Payroll list }
+    post:
+      summary: Create a multi-rail batch payroll roster
+      responses:
+        "200": { description: Created payroll roster }
+  /v1/payroll/{payroll_id}/execute:
+    post:
+      summary: Execute payroll batch and return itemized employee receipts
+      parameters:
+        - name: payroll_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Payroll run summary and receipts }
+  /v1/bins:
+    get:
+      summary: List active BIN block holds and assigned bank 4-digit BIN prefixes
+      responses:
+        "200": { description: BIN registry view }
+  /v1/bins/hold:
+    post:
+      summary: Hold/reserve a 4-digit BIN or BIN range for a bank, authority, or issuer
+      responses:
+        "200": { description: Created BIN hold }
+  /v1/bins/holds/{hold_id}/release:
+    post:
+      summary: Release a held 4-digit BIN block
+      parameters:
+        - name: hold_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Released BIN hold }
+  /v1/banks/enroll:
+    post:
+      summary: Enroll a member bank, assign/claim a 4-digit BIN, and configure self-service & 2FA defaults
+      responses:
+        "200": { description: Enrolled bank + one-time bank API key }
+        "409": { description: Requested BIN is held by another issuer or authority }
+  /v1/banks/{bank_code}:
+    patch:
+      summary: Update a bank's self-service card policy, 2FA mode, or webhook URL
+      parameters:
+        - name: bank_code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated bank policy }
+  /v1/cards/issue:
+    post:
+      summary: Issue a 12-digit Luhn-valid RB Card (one-time PAN/CVV reveal, hashed at rest)
+      responses:
+        "200": { description: Masked card record + one-time credentials }
+  /v1/self-service/cards:
+    get:
+      summary: List a cardholder's own masked cards (by owner_discord_id or account_id)
+      responses:
+        "200": { description: Masked cardholder cards }
+  /v1/self-service/cards/issue:
+    post:
+      summary: Self-issue a 12-digit virtual/burner card when permitted by the issuing bank
+      responses:
+        "200": { description: Masked card + one-time credentials }
+        "403": { description: Bank disabled self-service or card limit reached }
+  /v1/self-service/cards/{card_id}:
+    patch:
+      summary: Cardholder self-service freeze, unfreeze, cancel/revoke, CVV rotation, or 2FA mode update
+      parameters:
+        - name: card_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Updated card }
+  /v1/cards/tokenize:
+    post:
+      summary: Hosted-checkout-only card tokenization (blocks cross-origin skimming, triggers Discord DM 2FA)
+      responses:
+        "200": { description: Single-use merchant-locked card_token or Discord DM 2FA challenge_required }
+        "403": { description: Cross-origin submission blocked or card declined }
+  /v1/cards/challenges/{challenge_id}:
+    get:
+      summary: Poll live Discord DM 2FA challenge status from hosted checkout
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Challenge status and card_token once approved }
+  /v1/cards/challenges/{challenge_id}/decide:
+    post:
+      summary: Issuing bank callback to approve or deny (and optionally freeze card) from Discord DM 2FA
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Approved with card_token or Denied (with optional card freeze) }
+  /v1/cards/challenges/{challenge_id}/verify:
+    post:
+      summary: Verify 6-digit backup OTP approval code to release card_token
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Single-use card_token released }
+  /rb/v1/lookup:
+    post:
+      summary: Bank node hook — search local payees
+      responses:
+        "200": { description: Matching payees }
+  /rb/v1/debit:
+    post:
+      summary: Bank node hook — idempotent customer debit
+      responses:
+        "200": { description: Debit applied }
+  /rb/v1/credit:
+    post:
+      summary: Bank node hook — idempotent customer credit
+      responses:
+        "200": { description: Credit applied }
+securitySchemes:
+  ricsSignature:
+    type: apiKey
+    in: header
+    name: X-Signature
+    description: t=<unix_ms>,s=<hmac-sha256 of unix_ms + '.' + raw body>

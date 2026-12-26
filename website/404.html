@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>404 · RB Interbank</title>
+  <meta name="description" content="Page not found on RB Interbank." />
+  <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body {
+      font-family: 'Archivo', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--ink-light);
+      background-color: var(--espresso);
+      background-image: url("/assets/rb-backdrop-pattern.svg");
+      background-repeat: repeat;
+      background-size: 141px 135px;
+    }
+    .crt-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 24px 64px;
+    }
+    .crt-shell {
+      width: 100%;
+      max-width: 680px;
+      background: #2B211B;
+      border: 1px solid #4A3A31;
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 40px rgba(242, 100, 25, 0.08);
+    }
+    .crt-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 6px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--ink-light-muted);
+    }
+    .crt-tribar { display: inline-flex; width: 44px; height: 8px; transform: skewX(-14deg); }
+    .crt-tribar span:nth-child(1) { flex: 1; background: var(--orange); }
+    .crt-tribar span:nth-child(2) { flex: 1; background: var(--crimson); }
+    .crt-tribar span:nth-child(3) { flex: 1; background: var(--navy); }
+    .crt-screen {
+      position: relative;
+      background: #120D0A;
+      border: 1px solid #3D2E25;
+      border-radius: 6px;
+      padding: clamp(28px, 5vw, 44px);
+      overflow: hidden;
+      box-shadow: inset 0 0 48px rgba(0, 0, 0, 0.75);
+    }
+    .crt-screen::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(0deg, rgba(0,0,0,0.24) 0px, rgba(0,0,0,0.24) 1px, transparent 1px, transparent 3px);
+    }
+    .crt-content { position: relative; z-index: 1; }
+    .crt-code {
+      font-size: clamp(3rem, 7vw, 4.5rem);
+      font-style: italic;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--orange);
+      text-shadow: 0 0 20px rgba(242, 100, 25, 0.45);
+      margin: 0 0 16px;
+    }
+    .crt-heading {
+      font-size: 1.5rem;
+      font-style: italic;
+      font-weight: 700;
+      margin: 0 0 20px;
+      color: var(--ink-light);
+    }
+    .crt-log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #D99B52;
+      background: rgba(245, 239, 230, 0.03);
+      border-left: 3px solid var(--orange);
+      padding: 12px 16px;
+      margin: 0 0 28px;
+      word-break: break-word;
+    }
+    .crt-actions { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .btn-crt {
+      display: inline-flex; align-items: center; gap: 8px; font-weight: 600;
+      color: var(--espresso-deep); background: var(--ink-light); text-decoration: none;
+      padding: 11px 22px; border-radius: 4px;
+    }
+    .btn-crt:hover { background: var(--orange); color: var(--ink-light); }
+    .link-crt {
+      font-weight: 600; color: var(--ink-light); text-decoration: none;
+      border-bottom: 2px solid var(--orange); padding-bottom: 2px;
+    }
+    .link-crt:hover { color: var(--orange); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-logo" href="/" aria-label="RB Interbank Home">
+        <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/app">Console</a>
+        <a href="https://drb.rbsoft.dev">De Ruyter</a>
+        <a href="https://api.rbsoft.dev/docs/interbank">Docs</a>
+        <a href="https://api.rbsoft.dev/portal/interbank" class="nav-portal">Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="crt-main">
+    <div class="crt-shell">
+      <div class="crt-topbar">
+        <span>RB-IB // 404</span>
+        <span class="crt-tribar" aria-hidden="true"><span></span><span></span><span></span></span>
+      </div>
+      <div class="crt-screen">
+        <div class="crt-content">
+          <div class="crt-code">404</div>
+          <h1 class="crt-heading">Route not found.</h1>
+          <div class="crt-log">
+            <div>&gt; GET __PATH__</div>
+            <div>ERR 404: INTERBANK ROUTE NOT FOUND</div>
+          </div>
+          <div class="crt-actions">
+            <a class="btn-crt" href="/">Return Home &rarr;</a>
+            <a class="link-crt" href="/app">Open Console &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="tribar-rule" aria-hidden="true"><span></span><span></span><span></span></div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="footer-logo" href="https://rbsoft.dev/" aria-label="RBSoft">
+        <img src="/assets/rb-monogram-color.png" alt="RBSoft" />
+      </a>
+      <div class="footer-right">
+        <a href="/privacy">Privacy</a>
+        <a href="https://rbsoft.dev/">RBSoft</a>
+        <span>&copy; 2026 RBSoft</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy &amp; Cookies · RB Interbank</title>
+  <meta name="description" content="How RB Interbank (interbank.rbsoft.dev) handles personal data, cookies, browser storage, hashed RB Card records, and RICS v0.2 counterparty logs." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Privacy &amp; Cookies · RB Interbank" />
+  <meta property="og:description" content="Privacy and cookies notice for RB Interbank — zero analytics, zero tracking cookies, zero plaintext card storage." />
+  <meta property="og:url" content="https://interbank.rbsoft.dev/privacy" />
+  <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .priv-wrap {
+      flex: 1;
+      width: 100%;
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 56px 28px 80px;
+    }
+    .priv-wrap h1 {
+      font-family: 'Archivo', sans-serif;
+      font-style: italic;
+      font-weight: 800;
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      line-height: 1.1;
+      margin: 0 0 12px;
+      color: var(--ink);
+    }
+    .priv-wrap .lead {
+      color: var(--ink-muted);
+      margin: 0 0 36px;
+      max-width: 62ch;
+    }
+    .priv-wrap section {
+      padding: 24px 0;
+      border-top: 1px solid var(--rule);
+    }
+    .priv-wrap h2 {
+      font-family: 'Archivo', sans-serif;
+      font-style: italic;
+      font-weight: 700;
+      font-size: 1.25rem;
+      margin: 0 0 10px;
+      color: var(--ink);
+    }
+    .priv-wrap p { margin: 0 0 12px; }
+    .priv-wrap p:last-child { margin-bottom: 0; }
+    .priv-wrap ul { margin: 0 0 12px; padding-left: 20px; }
+    .priv-wrap li { margin-bottom: 6px; }
+    .priv-wrap a { color: var(--navy); font-weight: 600; }
+    .priv-wrap a:hover { color: var(--orange); }
+    .priv-wrap th { background: var(--sand); color: var(--ink); font-family: 'Archivo', sans-serif; text-transform: none; letter-spacing: 0; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-logo" href="/" aria-label="RB Interbank Home">
+        <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/app">Console</a>
+        <a href="https://drb.rbsoft.dev">De Ruyter</a>
+        <a href="https://api.rbsoft.dev/docs/interbank">Docs</a>
+        <a href="https://api.rbsoft.dev/portal/interbank" class="nav-portal">Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="priv-wrap">
+    <h1>Privacy &amp; Cookies Notice</h1>
+    <p class="lead">
+      How RB Interbank (<code>interbank.rbsoft.dev</code>, operated by RBSoft) handles personal data, cookies, and browser storage.
+      We use no analytics, no advertising, and no third-party tracking cookies.
+    </p>
+
+    <section>
+      <h2>1. Who We Are</h2>
+      <p>
+        RB Interbank is a DemocracyCraft interbank payment network and RICS v0.2 processor developed and operated by
+        <a href="https://rbsoft.dev/">RBSoft</a>. See also the main RBSoft notice at
+        <a href="https://rbsoft.dev/privacy">rbsoft.dev/privacy</a>.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Cookies &amp; Browser Storage</h2>
+      <p>
+        RB Interbank uses zero analytics or marketing cookies, so no cookie consent banner is required under UK/EU PECR.
+        Only the following strictly necessary storage items may be used:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Purpose</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>rb_interbank_theme</code></td>
+              <td>Browser <code>localStorage</code></td>
+              <td>Remembers your optional light/dark theme toggle inside the <code>/app</code> console. Never transmitted to RBSoft servers.</td>
+              <td>Until cleared</td>
+            </tr>
+            <tr>
+              <td><code>rbsoft_session</code></td>
+              <td>First-party HttpOnly cookie (optional)</td>
+              <td>When signed into the RBSoft Developer Portal on <code>.rbsoft.dev</code>, verifies your Discord user ID for self-service RB Card management.</td>
+              <td>7 days (or until log out)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Data We Process &amp; Lawful Basis (GDPR Art. 6)</h2>
+      <ul>
+        <li><strong>Universal Handles (explicit opt-in):</strong> When you explicitly opt in to bind a handle, we store your handle, display name, optional Minecraft username/UUID, Discord user ID, avatar URL, and chosen destination under <em>consent / contract</em>. When origin banks query in blind mode, only an opaque 15-minute <code>routing_token</code> and safe display fields are shared.</li>
+        <li><strong>Blind Pay Codes &amp; Hosted Checkout:</strong> Destination bank/account details are hidden from payers; transaction references and counterparty audit logs are retained under <em>contract &amp; legal/regulatory compliance</em> (FRB reporting, AML, and dispute resolution).</li>
+        <li><strong>12-Digit RB Interbank Cards:</strong> Full card numbers and CVVs are revealed once on issuance and <strong>never stored in plaintext</strong>. We store only keyed HMAC-SHA256 / PBKDF2-SHA256 hashes, 4-digit BIN, last 4 digits, cardholder name, optional Discord ID (for issuing bank DM 2FA), and authorization logs under <em>contract &amp; fraud prevention (legitimate interest)</em>.</li>
+        <li><strong>Automated Standing Orders &amp; Payroll:</strong> Schedule rules, recipient addresses, amounts, and run receipts are stored under <em>contract</em> to execute authorized payments.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>4. Third-Party Services &amp; Sub-Processors</h2>
+      <ul>
+        <li><strong>Cloudflare:</strong> Edge proxy, TLS termination, and DDoS/bot mitigation (may set strictly necessary security cookies such as <code>__cf_bm</code>).</li>
+        <li><strong>Google Fonts:</strong> Serves the <code>Archivo</code> and <code>Inter</code> typefaces from <code>fonts.googleapis.com</code> / <code>fonts.gstatic.com</code>.</li>
+        <li><strong>Participating Banks &amp; Peer RICS v0.2 Processors (e.g. Qash):</strong> Only the minimum signed transfer payload or 2FA webhook event needed to settle a payment or deliver a bank Discord DM confirmation.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Retention &amp; Your Rights</h2>
+      <p>
+        Short-lived routing tokens expire after 15 minutes; single-use card tokens and 2FA challenges expire after 5 minutes; idempotency records expire after 24 hours. You can freeze, rotate CVV, or revoke self-service cards and cancel Pay Codes or standing orders at any time.
+      </p>
+      <p>
+        Under UK/EU GDPR, you have the right to request access to, correction of, or deletion of your personal data (subject to mandatory financial audit logs).
+        Contact RBSoft staff via our <a href="https://discord.gg/XVKQm4ez4j" target="_blank" rel="noopener noreferrer">Discord server</a>.
+      </p>
+    </section>
+  </main>
+
+  <div class="tribar-rule" aria-hidden="true"><span></span><span></span><span></span></div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="footer-logo" href="https://rbsoft.dev/" aria-label="RBSoft">
+        <img src="/assets/rb-monogram-color.png" alt="RBSoft" />
+      </a>
+      <div class="footer-right">
+        <a href="/privacy">Privacy</a>
+        <a href="https://rbsoft.dev/">RBSoft</a>
+        <span>&copy; 2026 RBSoft</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Console · RB Interbank</title>
+  <meta name="description" content="RB Interbank interactive console: Blind Pay Codes, Self-Service 12-Digit RB Cards with Discord DM 2FA, Automated Standing Orders &amp; Payroll, Universal Handles, and Bank BIN Management." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Console · RB Interbank" />
+  <meta property="og:description" content="Manage blind Pay Codes, 12-digit RB Cards, automated payroll, universal handles, and bank BIN holds." />
+  <meta property="og:url" content="https://interbank.rbsoft.dev/app" />
+  <meta property="og:image" content="https://interbank.rbsoft.dev/assets/rbinterbank-color-navy.png" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/png" href="/assets/rb-tribar.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,600;0,700;1,600;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('rb_interbank_theme') === 'dark') {
+          document.documentElement.dataset.consoleTheme = 'dark';
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-logo" href="/" aria-label="RB Interbank Home">
+        <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/app" class="is-active">Console</a>
+        <a href="https://drb.rbsoft.dev">De Ruyter</a>
+        <a href="https://api.rbsoft.dev/docs/interbank">Docs</a>
+        <a href="https://api.rbsoft.dev/portal/interbank" class="nav-portal">Portal</a>
+        <button class="theme-btn" type="button" onclick="toggleConsoleTheme()" title="Toggle console theme" aria-label="Toggle light or dark console theme">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-wrap">
+    <div id="global-toast" class="toast-banner hidden" role="alert" aria-live="polite">
+      <span id="global-toast-msg"></span>
+      <button class="btn-ghost btn-sm" style="color:var(--ink-light);border-color:var(--espresso-border);" type="button" onclick="hideToast()">Dismiss</button>
+    </div>
+
+    <div class="page-head">
+      <div>
+        <h1>Interbank Console</h1>
+        <p class="sub" style="margin:0;">Switch views by role to keep daily payments, business payroll, and bank administration cleanly separated.</p>
+      </div>
+      <div class="mode-bar" role="tablist" aria-label="Console Mode">
+        <button class="mode-btn active" data-mode="personal" onclick="selectMode('personal')">Personal</button>
+        <button class="mode-btn" data-mode="business" onclick="selectMode('business')">Business</button>
+        <button class="mode-btn" data-mode="banks" onclick="selectMode('banks')">Banks &amp; Protocol</button>
+      </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODE 1: PERSONAL                                           -->
+    <!-- ========================================================== -->
+    <div id="mode-personal" class="mode-pane">
+      <div class="tabs">
+        <button class="tab-btn active" data-sub="p-pay" onclick="selectSub('personal','p-pay')">Pay a Code</button>
+        <button class="tab-btn" data-sub="p-cards" onclick="selectSub('personal','p-cards')">My Cards (Self-Service)</button>
+        <button class="tab-btn" data-sub="p-handle" onclick="selectSub('personal','p-handle')">Universal Handle</button>
+      </div>
+
+      <!-- Personal: Pay a Code -->
+      <section id="sub-p-pay" class="sub-pane">
+        <div class="card" style="max-width:660px;">
+          <h2>Pay via Blind Code</h2>
+          <p class="sub">Enter a code like <code>pay X-AEGAG</code> or <code>X-AEGAG</code>. RB Interbank shows only the recipient and amount &mdash; their bank and account stay private.</p>
+          <form onsubmit="previewPayCode(event)" class="row" style="align-items:flex-end;">
+            <div class="field" style="flex:2;">
+              <label for="pc-lookup-in">Pay Code or Command</label>
+              <input id="pc-lookup-in" type="text" maxlength="32" placeholder="pay X-AEGAG" required />
+            </div>
+            <div class="field" style="flex:0 0 auto;">
+              <button class="btn" type="submit">Preview Code</button>
+            </div>
+          </form>
+          <div id="pc-preview-box" class="hidden" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- Personal: My Self-Service Cards -->
+      <section id="sub-p-cards" class="sub-pane hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Issue a Self-Service 12-Digit Card</h2>
+            <p class="sub">Available when your bank allows self-service virtual cards. Choose Discord DM 2FA (Accept / Deny), optional merchant lock, or a single-use burner card.</p>
+            <form onsubmit="issueSelfServiceCard(event)">
+              <div class="row">
+                <div class="field">
+                  <label for="ss-bank">Your Bank</label>
+                  <select id="ss-bank" required></select>
+                </div>
+                <div class="field">
+                  <label for="ss-acct">Account / Ticker</label>
+                  <input id="ss-acct" type="text" maxlength="48" placeholder="DRB-MDBZ" required />
+                </div>
+              </div>
+              <div class="row">
+                <div class="field">
+                  <label for="ss-discord">Discord User ID (for DM 2FA)</label>
+                  <input id="ss-discord" type="text" maxlength="32" placeholder="123456789012345678" required />
+                </div>
+                <div class="field">
+                  <label for="ss-holder">Name on Card</label>
+                  <input id="ss-holder" type="text" maxlength="80" placeholder="EmmDubz" required />
+                </div>
+              </div>
+              <div class="row">
+                <div class="field">
+                  <label for="ss-2fa">Discord DM 2FA</label>
+                  <select id="ss-2fa">
+                    <option value="always">Always DM Accept / Deny</option>
+                    <option value="above_threshold" selected>DM Above Threshold</option>
+                    <option value="off">Off</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ss-3ds">2FA Threshold (RMD)</label>
+                  <input id="ss-3ds" type="number" step="1" min="0" value="250" />
+                </div>
+              </div>
+              <details class="adv">
+                <summary>Advanced protections (merchant lock &amp; burner mode)</summary>
+                <div class="field">
+                  <label for="ss-lock">Merchant Lock (store name or <code>AUTO</code>)</label>
+                  <input id="ss-lock" type="text" maxlength="80" placeholder="AUTO or leave blank" />
+                </div>
+                <label class="check-row" style="margin-bottom:0;">
+                  <input id="ss-single" type="checkbox" />
+                  <span>Single-use burner card (auto-revokes after 1 checkout)</span>
+                </label>
+              </details>
+              <button class="btn" type="submit">Issue My Card</button>
+            </form>
+            <div id="ss-issued-box" class="hidden" style="margin-top:16px;" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <h2>Manage My Cards</h2>
+            <p class="sub">Freeze, unfreeze, toggle Discord DM 2FA, rotate CVV, or permanently cancel your cards.</p>
+            <form onsubmit="loadMyCards(event)" class="row" style="align-items:flex-end;">
+              <div class="field" style="flex:2;">
+                <label for="ss-lookup-discord">Discord User ID</label>
+                <input id="ss-lookup-discord" type="text" maxlength="32" placeholder="123456789012345678" required />
+              </div>
+              <div class="field" style="flex:0 0 auto;">
+                <button class="btn" type="submit">Load Cards</button>
+              </div>
+            </form>
+            <div id="ss-my-cards"><p class="sub" style="margin:0;">Enter your Discord User ID above to manage your cards.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Personal: Universal Handle -->
+      <section id="sub-p-handle" class="sub-pane hidden">
+        <div class="card" style="max-width:720px;">
+          <h2>Set Default Interbank Destination</h2>
+          <p class="sub">RICS v0.2 explicit opt-in. Bind your handle once so senders on RB Interbank and Qash can pay you without knowing which bank you use.</p>
+          <form onsubmit="saveHandle(event)">
+            <div class="row">
+              <div class="field" style="flex:2;">
+                <label for="h-name">Handle (e.g. EmmDubz)</label>
+                <input id="h-name" type="text" maxlength="48" placeholder="EmmDubz" required />
+              </div>
+              <div class="field">
+                <label for="h-ptype">Party Type</label>
+                <select id="h-ptype">
+                  <option value="individual">Individual</option>
+                  <option value="business">Business</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="h-rail">Receiving Rail</label>
+              <select id="h-rail" onchange="toggleHandleRail()">
+                <option value="rb_interbank">RB Interbank Direct (Instant, Zero Custody)</option>
+                <option value="qash">Qash Clearing House (14-char Routing Number)</option>
+              </select>
+            </div>
+            <div id="h-rb-fields" class="row">
+              <div class="field">
+                <label for="h-bank">Bank Code</label>
+                <input id="h-bank" type="text" maxlength="8" placeholder="DRB" />
+              </div>
+              <div class="field" style="flex:2;">
+                <label for="h-acct">Account / Ticker</label>
+                <input id="h-acct" type="text" maxlength="48" placeholder="MDBZ" />
+              </div>
+            </div>
+            <div id="h-qash-fields" class="field hidden">
+              <label for="h-qno">14-Char Qash Routing Number</label>
+              <input id="h-qno" type="text" maxlength="20" placeholder="QASHQAX4242426" />
+            </div>
+            <details class="adv">
+              <summary>Optional identity &amp; avatar details (Minecraft UUID, Discord PFP)</summary>
+              <div class="row">
+                <div class="field"><label for="h-display">Display Name</label><input id="h-display" type="text" maxlength="80" placeholder="EmmDubz" /></div>
+                <div class="field"><label for="h-mc">Minecraft Username</label><input id="h-mc" type="text" maxlength="32" placeholder="EmmDubz" /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="h-uuid">Minecraft UUID</label><input id="h-uuid" type="text" maxlength="40" placeholder="550e8400-e29b-41d4-a716-446655440000" /></div>
+                <div class="field"><label for="h-discord">Discord User ID</label><input id="h-discord" type="text" maxlength="32" placeholder="123456789012345678" /></div>
+              </div>
+              <div class="field" style="margin-bottom:0;"><label for="h-avatar">Avatar URL (<code>https://</code> only)</label><input id="h-avatar" type="url" maxlength="512" placeholder="https://cdn.discordapp.com/avatars/..." /></div>
+            </details>
+            <label class="check-row">
+              <input id="h-tos" type="checkbox" required />
+              <span><strong>Set as default interbank destination:</strong> I explicitly opt in to RICS v0.2 universal handle routing.</span>
+            </label>
+            <button class="btn" type="submit">Save Universal Handle</button>
+          </form>
+          <div id="h-result" class="result-box hidden" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODE 2: BUSINESS                                           -->
+    <!-- ========================================================== -->
+    <div id="mode-business" class="mode-pane hidden">
+      <div class="tabs">
+        <button class="tab-btn active" data-sub="b-codes" onclick="selectSub('business','b-codes')">Blind Pay Codes</button>
+        <button class="tab-btn" data-sub="b-checkout" onclick="selectSub('business','b-checkout')">Hosted Checkout Links</button>
+        <button class="tab-btn" data-sub="b-auto" onclick="selectSub('business','b-auto')">Standing Orders &amp; Payroll</button>
+      </div>
+
+      <!-- Business: Create Blind Pay Codes -->
+      <section id="sub-b-codes" class="sub-pane">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Create a Blind Pay Code</h2>
+            <p class="sub">Generate a short <code>pay X-XXXXX</code> code for invoices or till counters without revealing your receiving bank.</p>
+            <form onsubmit="createPayCode(event)">
+              <div class="row">
+                <div class="field" style="flex:2;"><label for="pc-name">Name Shown to Payer</label><input id="pc-name" type="text" maxlength="80" placeholder="Redmont Exchange" required /></div>
+                <div class="field"><label for="pc-type">Type</label><select id="pc-type"><option value="business">Business</option><option value="individual">Individual</option></select></div>
+              </div>
+              <div class="row">
+                <div class="field" style="flex:2;"><label for="pc-dest">Hidden Destination</label><input id="pc-dest" type="text" maxlength="80" placeholder="DRB:MDBZ or @EmmDubz" required /></div>
+                <div class="field"><label for="pc-amount">Amount (RMD)</label><input id="pc-amount" type="number" step="0.01" min="0.01" placeholder="250.00" required /></div>
+              </div>
+              <div class="field"><label for="pc-memo">Memo (optional)</label><input id="pc-memo" type="text" maxlength="140" placeholder="Order #1042" /></div>
+              <details class="adv">
+                <summary>Expiry &amp; reusable till options</summary>
+                <div class="field"><label for="pc-exp">Expires in (minutes)</label><input id="pc-exp" type="number" min="1" placeholder="60" /></div>
+                <label class="check-row" style="margin-bottom:0;"><input id="pc-reusable" type="checkbox" /><span>Reusable code (can be paid multiple times)</span></label>
+              </details>
+              <button class="btn" type="submit">Generate Pay Code</button>
+            </form>
+            <div id="pc-create-res" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+              <h2 style="margin:0;">Active Pay Codes</h2>
+              <button class="btn-ghost btn-sm" type="button" onclick="loadPayCodes()">Refresh</button>
+            </div>
+            <div class="table-wrap" id="pc-list-wrap"><p class="sub">Loading...</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Business: Hosted Checkout Links -->
+      <section id="sub-b-checkout" class="sub-pane hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Create Hosted Checkout Link</h2>
+            <p class="sub">Accept 12-digit RB Cards, universal handles, bank tickers, and Qash on an isolated RB Interbank checkout URL (<code>/pay/...</code>) with zero card skimming risk.</p>
+            <form onsubmit="createIntent(event)">
+              <div class="row">
+                <div class="field" style="flex:2;"><label for="c-merchant">Merchant Name</label><input id="c-merchant" type="text" maxlength="80" placeholder="Redmont Exchange" required /></div>
+                <div class="field"><label for="c-amount">Amount (RMD)</label><input id="c-amount" type="number" step="0.01" min="0.01" placeholder="250.00" required /></div>
+              </div>
+              <div class="field"><label for="c-dest">Settlement Destination (Hidden)</label><input id="c-dest" type="text" maxlength="80" placeholder="EmmDubz or DRB:MDBZ" required /></div>
+              <details class="adv">
+                <summary>Order memo &amp; signed webhook</summary>
+                <div class="field"><label for="c-memo">Memo / Order ID</label><input id="c-memo" type="text" maxlength="140" placeholder="Order #1042" /></div>
+                <div class="field" style="margin-bottom:0;"><label for="c-wh">Signed Webhook URL (<code>https://</code>)</label><input id="c-wh" type="url" maxlength="512" placeholder="https://shop.example/webhooks/rb" /></div>
+              </details>
+              <button class="btn" type="submit">Create Checkout Link</button>
+            </form>
+            <div id="c-result" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+              <h2 style="margin:0;">Recent Checkout Sessions</h2>
+              <button class="btn-ghost btn-sm" type="button" onclick="loadIntents()">Refresh</button>
+            </div>
+            <div id="c-list-wrap"><p class="sub">Loading...</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Business: Standing Orders & Payroll -->
+      <section id="sub-b-auto" class="sub-pane hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Automated Standing Order</h2>
+            <p class="sub">Schedule recurring RMD transfers for leases, subscriptions, or retainers.</p>
+            <form onsubmit="createSchedule(event)">
+              <div class="field"><label for="s-name">Schedule Name</label><input id="s-name" type="text" maxlength="80" placeholder="Downtown Plot Rent" required /></div>
+              <div class="row">
+                <div class="field"><label for="s-pbank">Origin Bank</label><input id="s-pbank" type="text" maxlength="8" placeholder="DRB" required /></div>
+                <div class="field"><label for="s-pacct">Origin Account</label><input id="s-pacct" type="text" maxlength="48" placeholder="DRB-MDBZ" required /></div>
+              </div>
+              <div class="row">
+                <div class="field" style="flex:2;"><label for="s-dest">Destination</label><input id="s-dest" type="text" maxlength="80" placeholder="@Landlord or VDRB:JDSV" required /></div>
+                <div class="field"><label for="s-amt">Amount (RMD)</label><input id="s-amt" type="number" step="0.01" min="0.01" placeholder="500.00" required /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="s-int">Interval</label><select id="s-int"><option value="daily">Daily</option><option value="weekly" selected>Weekly</option><option value="biweekly">Biweekly</option><option value="monthly">Monthly</option><option value="hourly">Hourly</option></select></div>
+                <div class="field"><label for="s-max">Max Runs (0 = unlimited)</label><input id="s-max" type="number" min="0" value="0" /></div>
+              </div>
+              <div class="field"><label for="s-memo">Memo</label><input id="s-memo" type="text" maxlength="140" placeholder="Weekly lease" /></div>
+              <button class="btn" type="submit">Create Schedule</button>
+            </form>
+            <div id="s-res" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <h2>Batch Company Payroll</h2>
+            <p class="sub">Pay your entire team across RB handles, bank tickers, and Qash in one batch.</p>
+            <form onsubmit="createPayroll(event)">
+              <div class="row">
+                <div class="field" style="flex:2;"><label for="pr-company">Company</label><input id="pr-company" type="text" maxlength="80" placeholder="RBSoft Holdings" required /></div>
+                <div class="field"><label for="pr-int">Cycle</label><select id="pr-int"><option value="once">One-Shot</option><option value="weekly" selected>Weekly</option><option value="biweekly">Biweekly</option><option value="monthly">Monthly</option></select></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="pr-bank">Payroll Bank</label><input id="pr-bank" type="text" maxlength="8" placeholder="DRB" required /></div>
+                <div class="field"><label for="pr-acct">Treasury Account</label><input id="pr-acct" type="text" maxlength="48" placeholder="DRB-OPS" required /></div>
+                <div class="field"><label for="pr-memo">Memo Prefix</label><input id="pr-memo" type="text" maxlength="60" value="Payroll" /></div>
+              </div>
+              <div class="row" style="justify-content:space-between;margin:10px 0 6px;">
+                <label style="margin:0;">Recipients</label>
+                <button class="btn-ghost btn-sm" type="button" onclick="addPayrollRow()">+ Add Row</button>
+              </div>
+              <div id="pr-rows"></div>
+              <div class="row" style="justify-content:space-between;margin-top:12px;">
+                <span style="font-size:0.88rem;color:var(--ink-muted);">Batch Total: <strong id="pr-total" style="color:var(--ink);">R$ 0.00</strong></span>
+                <button class="btn" type="submit">Save Payroll Roster</button>
+              </div>
+            </form>
+            <div id="pr-res" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;"><h2 style="margin:0;">Active Standing Orders</h2><button class="btn-ghost btn-sm" type="button" onclick="loadSchedules()">Refresh</button></div>
+          <div class="table-wrap" id="s-list-wrap"><p class="sub">Loading...</p></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;"><h2 style="margin:0;">Payroll Rosters &amp; Receipts</h2><button class="btn-ghost btn-sm" type="button" onclick="loadPayrolls()">Refresh</button></div>
+          <div id="pr-list-wrap"><p class="sub">Loading...</p></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODE 3: BANKS & PROTOCOL                                   -->
+    <!-- ========================================================== -->
+    <div id="mode-banks" class="mode-pane hidden">
+      <div class="tabs">
+        <button class="tab-btn active" data-sub="k-banks" onclick="selectSub('banks','k-banks')">Enroll &amp; BIN Holds</button>
+        <button class="tab-btn" data-sub="k-cards" onclick="selectSub('banks','k-cards')">Bank Card Issuance &amp; Vault</button>
+        <button class="tab-btn" data-sub="k-rics" onclick="selectSub('banks','k-rics')">RICS v0.2 &amp; Discovery</button>
+      </div>
+
+      <!-- Banks: Enrollment & BIN Holds -->
+      <section id="sub-k-banks" class="sub-pane">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Hold a 4-Digit BIN Block</h2>
+            <p class="sub">Reserve a single 4-digit BIN or range (e.g. <code>4000&ndash;4099</code>) for a bank, authority, or government issuer.</p>
+            <form onsubmit="holdBinBlock(event)">
+              <div class="row">
+                <div class="field"><label for="bh-start">BIN Start</label><input id="bh-start" type="text" maxlength="4" placeholder="4000" required /></div>
+                <div class="field"><label for="bh-end">BIN End (optional)</label><input id="bh-end" type="text" maxlength="4" placeholder="4099" /></div>
+                <div class="field"><label for="bh-type">Holder Type</label><select id="bh-type"><option value="authority">Authority</option><option value="bank">Bank</option><option value="government">Government</option><option value="issuer">Issuer</option><option value="reserved">Reserved</option></select></div>
+              </div>
+              <div class="row">
+                <div class="field" style="flex:2;"><label for="bh-name">Holder / Authority Name</label><input id="bh-name" type="text" maxlength="80" placeholder="Federal Reserve Bank of Redmont" required /></div>
+                <div class="field"><label for="bh-code">Holder Code</label><input id="bh-code" type="text" maxlength="8" placeholder="FRB" /></div>
+              </div>
+              <div class="field"><label for="bh-reason">Reason (optional)</label><input id="bh-reason" type="text" maxlength="140" placeholder="Reserved authority BIN block" /></div>
+              <button class="btn" type="submit">Hold BIN Block</button>
+            </form>
+            <div id="bh-res" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <h2>Enroll a Member Bank</h2>
+            <p class="sub">Assign a 4-digit BIN (or claim a held block), configure Discord DM 2FA webhook delivery, and set customer self-service rules.</p>
+            <form onsubmit="enrollBank(event)">
+              <div class="row">
+                <div class="field"><label for="b-code">Bank Code</label><input id="b-code" type="text" maxlength="8" placeholder="DRB" required /></div>
+                <div class="field" style="flex:2;"><label for="b-name">Institution Name</label><input id="b-name" type="text" maxlength="80" placeholder="De Ruyter Bank" required /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="b-bin">4-Digit BIN (optional)</label><input id="b-bin" type="text" maxlength="4" placeholder="4100" /></div>
+                <div class="field"><label for="b-2fa">Default 2FA Mode</label><select id="b-2fa"><option value="always">Always DM 2FA</option><option value="above_threshold" selected>DM Above Threshold</option><option value="off">Off</option></select></div>
+              </div>
+              <details class="adv">
+                <summary>Webhook URL, BIN Hold ID &amp; self-service cap</summary>
+                <div class="field"><label for="b-wh">2FA / Auth Webhook URL (<code>https://</code>)</label><input id="b-wh" type="url" maxlength="512" placeholder="https://bank.example/rb/card-webhook" /></div>
+                <div class="row">
+                  <div class="field"><label for="b-hold">BIN Hold ID (if claiming)</label><input id="b-hold" type="text" maxlength="32" placeholder="binh_..." /></div>
+                  <div class="field"><label for="b-maxss">Max Self-Service Cards/User</label><input id="b-maxss" type="number" min="0" value="5" /></div>
+                </div>
+              </details>
+              <label class="check-row"><input id="b-ss" type="checkbox" checked /><span>Allow customer self-service virtual RB Cards</span></label>
+              <button class="btn" type="submit">Enroll Bank</button>
+            </form>
+            <div id="b-res" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;"><h2 style="margin:0;">BIN Registry &amp; Holds</h2><button class="btn-ghost btn-sm" type="button" onclick="loadBins()">Refresh</button></div>
+            <div id="bh-list-wrap"><p class="sub">Loading...</p></div>
+          </div>
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;"><h2 style="margin:0;">Enrolled Banks</h2><button class="btn-ghost btn-sm" type="button" onclick="loadBanks()">Refresh</button></div>
+            <div id="b-list-wrap"><p class="sub">Loading...</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Banks: Card Issuance & Vault -->
+      <section id="sub-k-cards" class="sub-pane hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Bank-Issued 12-Digit RB Card</h2>
+            <p class="sub">Issue a card on behalf of a client. Full PAN and CVV are shown once and hashed at rest.</p>
+            <form onsubmit="issueCard(event)">
+              <div class="row">
+                <div class="field"><label for="cd-bank">Issuing Bank</label><select id="cd-bank" required></select></div>
+                <div class="field"><label for="cd-acct">Account / Ticker</label><input id="cd-acct" type="text" maxlength="48" placeholder="DRB-MDBZ" required /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="cd-holder">Cardholder Name</label><input id="cd-holder" type="text" maxlength="80" placeholder="EmmDubz" required /></div>
+                <div class="field"><label for="cd-discord">Discord ID (DM 2FA)</label><input id="cd-discord" type="text" maxlength="32" placeholder="123456789012345678" /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="cd-pertx">Per-Tx (RMD)</label><input id="cd-pertx" type="number" min="1" value="1000" /></div>
+                <div class="field"><label for="cd-daily">Daily (RMD)</label><input id="cd-daily" type="number" min="1" value="5000" /></div>
+                <div class="field"><label for="cd-3ds">2FA Above (RMD)</label><input id="cd-3ds" type="number" min="0" value="500" /></div>
+              </div>
+              <div class="row">
+                <div class="field"><label for="cd-2fa">2FA Mode</label><select id="cd-2fa"><option value="always">Always DM</option><option value="above_threshold" selected>Above Threshold</option><option value="off">Off</option></select></div>
+                <div class="field"><label for="cd-lock">Merchant Lock / <code>AUTO</code></label><input id="cd-lock" type="text" maxlength="80" placeholder="Optional" /></div>
+              </div>
+              <label class="check-row"><input id="cd-single" type="checkbox" /><span>Single-use burner card</span></label>
+              <button class="btn" type="submit">Issue 12-Digit Card</button>
+            </form>
+            <div id="cd-issued-box" class="hidden" style="margin-top:16px;" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px;"><h2 style="margin:0;">Issued Cards Vault (Masked)</h2><button class="btn-ghost btn-sm" type="button" onclick="loadCards()">Refresh</button></div>
+            <div class="table-wrap" id="cd-list-wrap"><p class="sub">Loading...</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Banks: RICS v0.2 & Discovery -->
+      <section id="sub-k-rics" class="sub-pane hidden">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Live RICS v0.2 Handle Lookup</h2>
+            <p class="sub">Test <code>GET /v1/compat/handles/{handle}</code> directly (live authoritative query, never cached).</p>
+            <form onsubmit="testRicsLookup(event)">
+              <div class="field"><label for="rics-q">Handle, Minecraft Username, UUID, or Discord ID</label><input id="rics-q" type="text" maxlength="64" placeholder="EmmDubz" required /></div>
+              <label class="check-row"><input id="rics-blind" type="checkbox" checked /><span>Blind <code>origin_bank</code> mode (omits destination bank/account, returns opaque <code>routing_token</code>)</span></label>
+              <button class="btn" type="submit">Run Live Lookup</button>
+            </form>
+            <div id="rics-res" class="result-box hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="card">
+            <h2>Processor Discovery Manifest</h2>
+            <p class="sub">Live JSON from <code>GET /.well-known/interbank-processor.json</code>.</p>
+            <div class="result-box" style="margin-top:0;"><pre id="manifest-pre">Loading manifest...</pre></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="tribar-rule" aria-hidden="true"><span></span><span></span><span></span></div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="footer-logo" href="https://rbsoft.dev/" aria-label="RBSoft">
+        <img src="/assets/rb-monogram-color.png" alt="RBSoft" />
+      </a>
+      <div class="footer-right">
+        <a href="/privacy">Privacy</a>
+        <a href="https://rbsoft.dev/">RBSoft</a>
+        <span>&copy; 2026 RBSoft</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function toggleConsoleTheme() {
+      const d = document.documentElement;
+      const next = d.dataset.consoleTheme === 'dark' ? 'light' : 'dark';
+      if (next === 'dark') d.dataset.consoleTheme = 'dark';
+      else delete d.dataset.consoleTheme;
+      try { localStorage.setItem('rb_interbank_theme', next); } catch (e) {}
+    }
+
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function fmtRmd(c) { return 'R$ ' + (Number(c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+    function showToast(msg) {
+      document.getElementById('global-toast-msg').innerHTML = msg;
+      document.getElementById('global-toast').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function hideToast() { document.getElementById('global-toast').classList.add('hidden'); }
+
+    async function copyText(text, label) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`Copied <code>${esc(label || text)}</code> to clipboard.`);
+      } catch (e) {}
+    }
+
+    async function withLoading(formOrBtn, fn) {
+      const btn = formOrBtn && formOrBtn.tagName === 'FORM' ? formOrBtn.querySelector('button[type="submit"]') : formOrBtn;
+      const prev = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Working...'; }
+      try { return await fn(); } finally {
+        if (btn) { btn.disabled = false; btn.textContent = prev; }
+      }
+    }
+
+    function selectMode(mode) {
+      document.querySelectorAll('.mode-pane').forEach(p => p.classList.add('hidden'));
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+      const el = document.getElementById('mode-' + mode);
+      if (el) el.classList.remove('hidden');
+      if (mode === 'personal') loadBanks();
+      if (mode === 'business') { loadPayCodes(); loadIntents(); loadSchedules(); loadPayrolls(); }
+      if (mode === 'banks') { loadBanks(); loadBins(); loadCards(); loadManifest(); }
+    }
+
+    function selectSub(mode, subId) {
+      const root = document.getElementById('mode-' + mode);
+      root.querySelectorAll('.sub-pane').forEach(p => p.classList.add('hidden'));
+      root.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.sub === subId));
+      const target = document.getElementById('sub-' + subId);
+      if (target) target.classList.remove('hidden');
+      if (subId === 'p-cards' || subId === 'k-banks' || subId === 'k-cards') loadBanks();
+      if (subId === 'k-banks') loadBins();
+      if (subId === 'k-cards') loadCards();
+      if (subId === 'k-rics') loadManifest();
+      if (subId === 'b-codes') loadPayCodes();
+      if (subId === 'b-checkout') loadIntents();
+      if (subId === 'b-auto') { loadSchedules(); loadPayrolls(); }
+    }
+
+    // ---------------- Blind Pay Codes ----------------
+    async function previewPayCode(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const q = document.getElementById('pc-lookup-in').value.trim();
+        const box = document.getElementById('pc-preview-box');
+        const res = await fetch('/v1/pay-codes/' + encodeURIComponent(q));
+        box.classList.remove('hidden');
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          box.innerHTML = `<div class="result-box">${esc(d.error || 'Pay code not found')}</div>`;
+          return;
+        }
+        const { pay_code: pc } = await res.json();
+        const actionHtml = pc.status === 'OPEN' ? `
+          <div class="row" style="margin-top:14px;align-items:flex-end;">
+            <div class="field" style="flex:2;margin-bottom:0;"><label for="bp-payer">Your Handle, Bank:Ticker, or Qash</label><input id="bp-payer" type="text" maxlength="80" placeholder="@EmmDubz or DRB:MDBZ" /></div>
+            <button class="btn" type="button" onclick="confirmBlindCode('${esc(pc.code)}', this)">Confirm &amp; Pay ${fmtRmd(pc.amount_cents)}</button>
+            <a class="btn-ghost" href="${esc(pc.pay_url)}">Pay with RB Card &rarr;</a>
+          </div>
+          <div id="bp-msg" style="margin-top:10px;font-size:0.88rem;"></div>
+        ` : `<p class="sub" style="margin:10px 0 0;">Status: <strong>${esc(pc.status)}</strong>${pc.last_tx_ref ? ` &middot; Ref: <code>${esc(pc.last_tx_ref)}</code>` : ''}</p>`;
+        box.innerHTML = `
+          <div class="blind-confirm">
+            <div class="row" style="justify-content:space-between;">
+              <span class="badge badge-code">${esc(pc.code)} &middot; ${esc(pc.status)}</span>
+              <span style="font-size:0.8rem;color:var(--ink-muted);">Blind &mdash; destination bank hidden</span>
+            </div>
+            <div style="margin-top:10px;">You&rsquo;re paying <strong>${esc(pc.payee_name)}</strong></div>
+            <div class="blind-amount">${fmtRmd(pc.amount_cents)}</div>
+            ${pc.memo ? `<div style="font-size:0.86rem;color:var(--ink-muted);">Note: ${esc(pc.memo)}</div>` : ''}
+            ${actionHtml}
+          </div>`;
+      });
+    }
+
+    async function confirmBlindCode(code, btn) {
+      await withLoading(btn, async () => {
+        const payer = document.getElementById('bp-payer').value.trim();
+        const msg = document.getElementById('bp-msg');
+        if (!payer) { msg.innerHTML = '<span style="color:var(--red);">Enter your handle or bank account.</span>'; return; }
+        const res = await fetch('/v1/pay-codes/' + encodeURIComponent(code) + '/confirm', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ payer })
+        });
+        const d = await res.json();
+        if (!res.ok) { msg.innerHTML = `<span style="color:var(--red);">${esc(d.error)}</span>`; return; }
+        msg.innerHTML = `<span style="color:var(--green);font-weight:600;">Payment confirmed! Ref: <code>${esc(d.tx_ref)}</code></span>`;
+      });
+    }
+
+    async function createPayCode(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const expVal = document.getElementById('pc-exp').value.trim();
+        const res = await fetch('/v1/pay-codes', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            payee_name: document.getElementById('pc-name').value.trim(),
+            payee_type: document.getElementById('pc-type').value,
+            destination: document.getElementById('pc-dest').value.trim(),
+            amount_cents: Math.round(parseFloat(document.getElementById('pc-amount').value) * 100),
+            memo: document.getElementById('pc-memo').value.trim(),
+            expires_in_minutes: expVal ? parseInt(expVal, 10) : null,
+            reusable: document.getElementById('pc-reusable').checked
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('pc-create-res');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        const pc = d.pay_code;
+        box.innerHTML = `
+          <div class="row" style="justify-content:space-between;">
+            <div><strong>Code Ready:</strong> <code>${esc(pc.pay_command)}</code></div>
+            <button class="btn-ghost btn-sm" type="button" onclick="copyText('${esc(pc.pay_command)}')">Copy Command</button>
+          </div>
+          <div style="margin-top:6px;"><a href="${esc(pc.pay_url)}" style="color:var(--orange);font-weight:600;">Open Hosted Checkout &rarr;</a></div>`;
+        loadPayCodes();
+      });
+    }
+
+    async function loadPayCodes() {
+      const wrap = document.getElementById('pc-list-wrap');
+      const res = await fetch('/v1/pay-codes');
+      const { pay_codes } = await res.json();
+      if (!pay_codes.length) { wrap.innerHTML = '<p class="sub" style="margin:0;">No pay codes created yet.</p>'; return; }
+      wrap.innerHTML = `<table><thead><tr><th>Command</th><th>Payee</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
+        ${pay_codes.map(pc => `<tr>
+          <td><code>${esc(pc.pay_command)}</code></td>
+          <td><strong>${esc(pc.payee_name)}</strong></td>
+          <td>${fmtRmd(pc.amount_cents)}</td>
+          <td><span class="badge ${pc.status === 'OPEN' ? 'badge-code' : (pc.status === 'PAID' ? 'badge-rb' : 'badge-red')}">${esc(pc.status)}</span></td>
+          <td class="row" style="gap:6px;">
+            <a class="btn-ghost btn-sm" href="${esc(pc.pay_url)}">Open</a>
+            ${pc.status === 'OPEN' ? `<button class="btn-danger" type="button" onclick="cancelPayCode('${esc(pc.code)}')">Cancel</button>` : ''}
+          </td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+    async function cancelPayCode(code) { await fetch('/v1/pay-codes/' + encodeURIComponent(code) + '/cancel', { method: 'POST' }); loadPayCodes(); }
+
+    // ---------------- Hosted Checkout Intents ----------------
+    async function createIntent(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const res = await fetch('/v1/payment-intents', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            merchant_name: document.getElementById('c-merchant').value.trim(),
+            amount_cents: Math.round(parseFloat(document.getElementById('c-amount').value) * 100),
+            destination: document.getElementById('c-dest').value.trim(),
+            memo: document.getElementById('c-memo').value.trim(),
+            webhook_url: document.getElementById('c-wh').value.trim()
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('c-result');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        const full = location.origin + d.checkout_url;
+        box.innerHTML = `<div class="row" style="justify-content:space-between;"><a href="${esc(d.checkout_url)}" style="color:var(--orange);font-weight:700;">${esc(full)} &rarr;</a><button class="btn-ghost btn-sm" type="button" onclick="copyText('${esc(full)}','Checkout URL')">Copy</button></div>`;
+        loadIntents();
+      });
+    }
+
+    async function loadIntents() {
+      const wrap = document.getElementById('c-list-wrap');
+      const res = await fetch('/v1/payment-intents');
+      const { intents } = await res.json();
+      if (!intents.length) { wrap.innerHTML = '<p class="sub" style="margin:0;">No checkout links yet.</p>'; return; }
+      wrap.innerHTML = intents.slice(0, 10).map(i => `<div style="padding:10px 0;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div><strong>${esc(i.merchant_name)}</strong> &middot; ${fmtRmd(i.amount_cents)}<div style="font-size:0.78rem;color:var(--ink-muted);"><code>${esc(i.intent_id)}</code></div></div>
+        <div class="row" style="gap:8px;"><span class="badge ${i.status === 'PAID' ? 'badge-rb' : 'badge-amber'}">${esc(i.status)}</span><a class="btn-ghost btn-sm" href="/pay/${esc(i.intent_id)}">Open</a></div>
+      </div>`).join('');
+    }
+
+    // ---------------- Standing Orders & Payroll ----------------
+    async function createSchedule(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const res = await fetch('/v1/schedules', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            name: document.getElementById('s-name').value.trim(),
+            payer_bank: document.getElementById('s-pbank').value.trim(),
+            payer_account: document.getElementById('s-pacct').value.trim(),
+            destination: document.getElementById('s-dest').value.trim(),
+            amount_cents: Math.round(parseFloat(document.getElementById('s-amt').value) * 100),
+            interval: document.getElementById('s-int').value,
+            max_runs: parseInt(document.getElementById('s-max').value || '0', 10),
+            memo: document.getElementById('s-memo').value.trim()
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('s-res');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        box.innerHTML = `Created <code>${esc(d.schedule.schedule_id)}</code> &middot; Next run: <code>${esc(d.schedule.next_run_at)}</code>`;
+        loadSchedules();
+      });
+    }
+
+    async function loadSchedules() {
+      const wrap = document.getElementById('s-list-wrap');
+      const res = await fetch('/v1/schedules');
+      const { schedules } = await res.json();
+      if (!schedules.length) { wrap.innerHTML = '<p class="sub" style="margin:0;">No standing orders scheduled yet.</p>'; return; }
+      wrap.innerHTML = `<table><thead><tr><th>Label</th><th>Route</th><th>Amount</th><th>Interval</th><th>Status</th><th></th></tr></thead><tbody>
+        ${schedules.map(s => `<tr>
+          <td><strong>${esc(s.name)}</strong></td>
+          <td><code>${esc(s.payer_bank)}:${esc(s.payer_account)}</code> &rarr; <code>${esc(s.destination_raw)}</code></td>
+          <td>${fmtRmd(s.amount_cents)}</td>
+          <td>${esc(s.interval)} (${s.runs_count}${s.max_runs ? '/' + s.max_runs : ''})</td>
+          <td><span class="badge ${s.status === 'ACTIVE' ? 'badge-rb' : (s.status === 'PAUSED' ? 'badge-amber' : 'badge-red')}">${esc(s.status)}</span></td>
+          <td class="row" style="gap:6px;">
+            ${s.status !== 'CANCELLED' ? `<button class="btn btn-sm" type="button" onclick="runScheduleNow('${esc(s.schedule_id)}',this)">Run</button>` : ''}
+            ${s.status === 'ACTIVE' ? `<button class="btn-ghost btn-sm" type="button" onclick="setScheduleStatus('${esc(s.schedule_id)}','PAUSED')">Pause</button>` : ''}
+            ${s.status === 'PAUSED' ? `<button class="btn-ghost btn-sm" type="button" onclick="setScheduleStatus('${esc(s.schedule_id)}','ACTIVE')">Resume</button>` : ''}
+            ${s.status !== 'CANCELLED' ? `<button class="btn-danger" type="button" onclick="setScheduleStatus('${esc(s.schedule_id)}','CANCELLED')">Cancel</button>` : ''}
+          </td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+    async function runScheduleNow(id, btn) { await withLoading(btn, async () => { await fetch('/v1/schedules/' + encodeURIComponent(id) + '/run', { method: 'POST' }); showToast('Standing order executed.'); loadSchedules(); }); }
+    async function setScheduleStatus(id, status) { await fetch('/v1/schedules/' + encodeURIComponent(id), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ status }) }); loadSchedules(); }
+
+    function addPayrollRow(name = '', role = '', dest = '', amt = '') {
+      const div = document.createElement('div');
+      div.className = 'payroll-row';
+      div.innerHTML = `
+        <input type="text" class="pr-ename" maxlength="80" placeholder="Name" value="${esc(name)}" required />
+        <input type="text" class="pr-erole" maxlength="40" placeholder="Role" value="${esc(role)}" />
+        <input type="text" class="pr-edest" maxlength="80" placeholder="@handle / DRB:X / Qash" value="${esc(dest)}" required />
+        <input type="number" class="pr-eamt" step="0.01" min="0.01" placeholder="RMD" value="${esc(amt)}" oninput="updatePayrollTotal()" required />
+        <button class="btn-danger" type="button" aria-label="Remove row" onclick="this.parentElement.remove();updatePayrollTotal();">&times;</button>`;
+      document.getElementById('pr-rows').appendChild(div);
+      updatePayrollTotal();
+    }
+    function updatePayrollTotal() {
+      let sum = 0;
+      document.querySelectorAll('.pr-eamt').forEach(el => { const v = parseFloat(el.value); if (!isNaN(v) && v > 0) sum += Math.round(v * 100); });
+      document.getElementById('pr-total').textContent = fmtRmd(sum);
+    }
+
+    async function createPayroll(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const recipients = [];
+        document.querySelectorAll('#pr-rows .payroll-row').forEach(row => {
+          const dest = row.querySelector('.pr-edest').value.trim();
+          const amt = Math.round(parseFloat(row.querySelector('.pr-eamt').value || '0') * 100);
+          if (dest && amt > 0) recipients.push({ employee_name: row.querySelector('.pr-ename').value.trim() || dest, role: row.querySelector('.pr-erole').value.trim(), destination: dest, amount_cents: amt });
+        });
+        const res = await fetch('/v1/payroll', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            company_name: document.getElementById('pr-company').value.trim(),
+            payer_bank: document.getElementById('pr-bank').value.trim(),
+            payer_account: document.getElementById('pr-acct').value.trim(),
+            interval: document.getElementById('pr-int').value,
+            memo_prefix: document.getElementById('pr-memo').value.trim(),
+            recipients
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('pr-res');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        box.innerHTML = `Saved roster <code>${esc(d.payroll.payroll_id)}</code> (${d.payroll.recipient_count} staff &middot; ${fmtRmd(d.payroll.total_cents)})`;
+        loadPayrolls();
+      });
+    }
+
+    async function loadPayrolls() {
+      const wrap = document.getElementById('pr-list-wrap');
+      const res = await fetch('/v1/payroll');
+      const { payrolls } = await res.json();
+      if (!payrolls.length) { wrap.innerHTML = '<p class="sub" style="margin:0;">No payroll rosters configured yet.</p>'; return; }
+      wrap.innerHTML = payrolls.map(p => {
+        const last = p.runs && p.runs.length ? p.runs[0] : null;
+        return `<div class="result-box" style="margin-top:0;margin-bottom:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <div><strong>${esc(p.company_name)}</strong> &middot; <code>${esc(p.payer_bank)}:${esc(p.payer_account)}</code> <span class="badge badge-amber">${esc(p.interval)}</span></div>
+            <div class="row" style="gap:8px;"><strong>${fmtRmd(p.total_cents)}</strong><button class="btn btn-sm" type="button" onclick="executePayroll('${esc(p.payroll_id)}',this)">Execute Payroll</button></div>
+          </div>
+          ${last ? `<div style="margin-top:6px;font-size:0.8rem;color:var(--green);">Last run <code>${esc(last.run_id)}</code>: ${last.succeeded_count} settled (${fmtRmd(last.total_cents)})</div>` : ''}
+        </div>`;
+      }).join('');
+    }
+    async function executePayroll(id, btn) { await withLoading(btn, async () => { await fetch('/v1/payroll/' + encodeURIComponent(id) + '/execute', { method: 'POST' }); showToast('Payroll batch executed.'); loadPayrolls(); }); }
+
+    // ---------------- BIN Holds, Banks, Cards & Self-Service ----------------
+    function renderCardVisual(c, sec, notice) {
+      return `
+        <div class="rb-card-visual">
+          <div class="rb-card-top">
+            <img src="/assets/rbinterbank-color-cream.png" alt="RB Interbank" />
+            <span class="badge badge-code">${esc(c.bank_code)}${c.single_use ? ' · BURNER' : ''}</span>
+          </div>
+          <div class="rb-card-pan">${esc(sec.card_number)}</div>
+          <div class="rb-card-meta">
+            <div>CARDHOLDER<strong>${esc(c.cardholder_name)}</strong></div>
+            <div>EXPIRES<strong>${esc(sec.expiry)}</strong></div>
+            <div>CVV<strong>${esc(sec.cvv)}</strong></div>
+          </div>
+        </div>
+        <div class="result-box" style="margin-top:10px;"><strong>One-Time Reveal:</strong> ${esc(notice)}</div>`;
+    }
+
+    async function holdBinBlock(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const res = await fetch('/v1/bins/hold', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            bin_start: document.getElementById('bh-start').value.trim(),
+            bin_end: document.getElementById('bh-end').value.trim(),
+            holder_name: document.getElementById('bh-name').value.trim(),
+            holder_code: document.getElementById('bh-code').value.trim(),
+            holder_type: document.getElementById('bh-type').value,
+            reason: document.getElementById('bh-reason').value.trim()
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('bh-res');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        const h = d.hold;
+        const rng = h.bin_start === h.bin_end ? h.bin_start : `${h.bin_start}–${h.bin_end}`;
+        box.innerHTML = `Held <code>${esc(rng)}</code> for <strong>${esc(h.holder_name)}</strong> &middot; ID: <code>${esc(h.hold_id)}</code>`;
+        loadBins();
+      });
+    }
+
+    async function loadBins() {
+      const wrap = document.getElementById('bh-list-wrap');
+      const res = await fetch('/v1/bins');
+      const { holds, assigned_banks } = await res.json();
+      const hHtml = holds.map(h => {
+        const rng = h.bin_start === h.bin_end ? h.bin_start : `${h.bin_start}–${h.bin_end}`;
+        return `<div style="padding:8px 0;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.86rem;">
+          <div><code>${esc(rng)}</code> &mdash; <strong>${esc(h.holder_name)}</strong> <span class="badge badge-amber">${esc(h.holder_type)}</span> <span class="badge ${h.status === 'HELD' ? 'badge-code' : 'badge-qash'}">${esc(h.status)}</span></div>
+          ${h.status === 'HELD' ? `<button class="btn-danger" type="button" onclick="releaseBinHold('${esc(h.hold_id)}')">Release</button>` : ''}
+        </div>`;
+      }).join('');
+      const bHtml = assigned_banks.map(b => `<div style="padding:6px 0;border-bottom:1px solid var(--rule);font-size:0.84rem;color:var(--ink-muted);"><code>${esc(b.bin_prefix)}</code> &mdash; <strong style="color:var(--ink);">${esc(b.bank_code)}</strong> (${esc(b.bank_name)})</div>`).join('');
+      wrap.innerHTML = (hHtml || '<p class="sub" style="margin:0 0 8px;">No BIN holds active.</p>') + bHtml;
+    }
+    async function releaseBinHold(id) { await fetch('/v1/bins/holds/' + encodeURIComponent(id) + '/release', { method: 'POST' }); loadBins(); }
+
+    async function enrollBank(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const res = await fetch('/v1/banks/enroll', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            bank_code: document.getElementById('b-code').value.trim(),
+            bank_name: document.getElementById('b-name').value.trim(),
+            bin_prefix: document.getElementById('b-bin').value.trim(),
+            hold_id: document.getElementById('b-hold').value.trim(),
+            webhook_url: document.getElementById('b-wh').value.trim(),
+            allow_self_service_cards: document.getElementById('b-ss').checked,
+            max_self_service_cards: parseInt(document.getElementById('b-maxss').value || '5', 10),
+            default_twofa_mode: document.getElementById('b-2fa').value
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('b-res');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        box.innerHTML = `<div><strong>${esc(d.bank.bank_name)}</strong> enrolled &middot; BIN <code>${esc(d.bank.bin_prefix)}</code></div><div style="margin-top:6px;">Bank API Key (one-time): <code>${esc(d.api_key)}</code></div>`;
+        loadBanks(); loadBins();
+      });
+    }
+
+    async function loadBanks() {
+      const res = await fetch('/v1/banks');
+      const { banks } = await res.json();
+      const cdSel = document.getElementById('cd-bank');
+      const ssSel = document.getElementById('ss-bank');
+      const list = document.getElementById('b-list-wrap');
+      if (!banks.length) {
+        cdSel.innerHTML = '<option value="">Enroll a bank first</option>';
+        ssSel.innerHTML = '<option value="">No self-service banks enrolled yet</option>';
+        list.innerHTML = '<p class="sub" style="margin:0;">No banks enrolled yet.</p>';
+        return;
+      }
+      cdSel.innerHTML = banks.map(b => `<option value="${esc(b.bank_code)}">${esc(b.bank_code)} — ${esc(b.bank_name)} (BIN ${esc(b.bin_prefix)})</option>`).join('');
+      const ss = banks.filter(b => b.allow_self_service_cards);
+      ssSel.innerHTML = ss.length ? ss.map(b => `<option value="${esc(b.bank_code)}">${esc(b.bank_code)} — ${esc(b.bank_name)}</option>`).join('') : '<option value="">No self-service banks</option>';
+      list.innerHTML = banks.map(b => `<div style="padding:8px 0;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.86rem;">
+        <div><strong>${esc(b.bank_code)}</strong> &middot; BIN <code>${esc(b.bin_prefix)}</code> <span class="badge ${b.allow_self_service_cards ? 'badge-rb' : 'badge-amber'}">${b.allow_self_service_cards ? 'Self-Service ON' : 'Bank-Only'}</span></div>
+        <button class="btn-ghost btn-sm" type="button" onclick="toggleBankSS('${esc(b.bank_code)}',${b.allow_self_service_cards})">${b.allow_self_service_cards ? 'Disable' : 'Enable'} Self-Service</button>
+      </div>`).join('');
+    }
+    async function toggleBankSS(code, cur) { await fetch('/v1/banks/' + encodeURIComponent(code), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ allow_self_service_cards: !cur }) }); loadBanks(); }
+
+    async function issueSelfServiceCard(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const res = await fetch('/v1/self-service/cards/issue', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            bank_code: document.getElementById('ss-bank').value,
+            account_id: document.getElementById('ss-acct').value.trim(),
+            cardholder_name: document.getElementById('ss-holder').value.trim(),
+            owner_discord_id: document.getElementById('ss-discord').value.trim(),
+            twofa_mode: document.getElementById('ss-2fa').value,
+            require_3ds_above_cents: Math.round(parseFloat(document.getElementById('ss-3ds').value || '250') * 100),
+            merchant_lock: document.getElementById('ss-lock').value.trim(),
+            single_use: document.getElementById('ss-single').checked
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('ss-issued-box');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.innerHTML = `<div class="result-box">${esc(d.error)}</div>`; return; }
+        box.innerHTML = renderCardVisual(d.card, d.one_time_credentials, d.security_notice);
+        document.getElementById('ss-lookup-discord').value = document.getElementById('ss-discord').value.trim();
+        await fetchMyCards(document.getElementById('ss-discord').value.trim());
+      });
+    }
+
+    async function loadMyCards(e) { e.preventDefault(); await withLoading(e.target, () => fetchMyCards(document.getElementById('ss-lookup-discord').value.trim())); }
+    async function fetchMyCards(uid) {
+      const wrap = document.getElementById('ss-my-cards');
+      const res = await fetch('/v1/self-service/cards?owner_discord_id=' + encodeURIComponent(uid));
+      const d = await res.json();
+      if (!res.ok || !d.cards || !d.cards.length) { wrap.innerHTML = '<p class="sub" style="margin:0;">No cards found for that Discord ID.</p>'; return; }
+      wrap.innerHTML = d.cards.map(c => `<div class="result-box" style="margin-top:8px;">
+        <div class="row" style="justify-content:space-between;">
+          <div><code>${esc(c.masked_pan)}</code> &middot; <strong>${esc(c.bank_code)}:${esc(c.account_id)}</strong> <span class="badge ${c.status === 'ACTIVE' ? 'badge-rb' : (c.status === 'FROZEN' ? 'badge-amber' : 'badge-red')}">${esc(c.status)}</span></div>
+          <span class="badge badge-qash">2FA: ${esc(c.twofa_mode)}</span>
+        </div>
+        <div class="row" style="margin-top:10px;gap:6px;">
+          ${c.status === 'ACTIVE' ? `<button class="btn-ghost btn-sm" type="button" onclick="selfAction('${esc(c.card_id)}','${esc(uid)}',{status:'FROZEN'})">Freeze</button>` : ''}
+          ${c.status === 'FROZEN' ? `<button class="btn btn-sm" type="button" onclick="selfAction('${esc(c.card_id)}','${esc(uid)}',{status:'ACTIVE'})">Unfreeze</button>` : ''}
+          ${c.status !== 'REVOKED' ? `<button class="btn-ghost btn-sm" type="button" onclick="selfAction('${esc(c.card_id)}','${esc(uid)}',{twofa_mode:'${c.twofa_mode === 'always' ? 'above_threshold' : 'always'}'})">${c.twofa_mode === 'always' ? '2FA: Threshold' : '2FA: Always DM'}</button>` : ''}
+          ${c.status !== 'REVOKED' ? `<button class="btn-ghost btn-sm" type="button" onclick="selfRotate('${esc(c.card_id)}','${esc(uid)}')">Rotate CVV</button>` : ''}
+          ${c.status !== 'REVOKED' ? `<button class="btn-danger" type="button" onclick="selfAction('${esc(c.card_id)}','${esc(uid)}',{status:'REVOKED'})">Cancel</button>` : ''}
+        </div>
+      </div>`).join('');
+    }
+    async function selfAction(id, uid, payload) { await fetch('/v1/self-service/cards/' + encodeURIComponent(id), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ owner_discord_id: uid, ...payload }) }); fetchMyCards(uid); }
+    async function selfRotate(id, uid) {
+      const res = await fetch('/v1/self-service/cards/' + encodeURIComponent(id), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ owner_discord_id: uid, rotate_cvv: true }) });
+      const d = await res.json();
+      if (d.new_cvv) showToast(`New one-time CVV for <code>${esc(d.card.masked_pan)}</code>: <code>${esc(d.new_cvv)}</code>`);
+      fetchMyCards(uid);
+    }
+
+    async function issueCard(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const res = await fetch('/v1/cards/issue', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            bank_code: document.getElementById('cd-bank').value,
+            account_id: document.getElementById('cd-acct').value.trim(),
+            cardholder_name: document.getElementById('cd-holder').value.trim(),
+            owner_discord_id: document.getElementById('cd-discord').value.trim(),
+            per_tx_limit_cents: Math.round(parseFloat(document.getElementById('cd-pertx').value || '1000') * 100),
+            daily_limit_cents: Math.round(parseFloat(document.getElementById('cd-daily').value || '5000') * 100),
+            require_3ds_above_cents: Math.round(parseFloat(document.getElementById('cd-3ds').value || '500') * 100),
+            twofa_mode: document.getElementById('cd-2fa').value,
+            merchant_lock: document.getElementById('cd-lock').value.trim(),
+            single_use: document.getElementById('cd-single').checked
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('cd-issued-box');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.innerHTML = `<div class="result-box">${esc(d.error)}</div>`; return; }
+        box.innerHTML = renderCardVisual(d.card, d.one_time_credentials, d.security_notice);
+        loadCards();
+      });
+    }
+
+    async function loadCards() {
+      const wrap = document.getElementById('cd-list-wrap');
+      const res = await fetch('/v1/cards');
+      const { cards } = await res.json();
+      if (!cards.length) { wrap.innerHTML = '<p class="sub" style="margin:0;">No cards issued yet.</p>'; return; }
+      wrap.innerHTML = `<table><thead><tr><th>Masked PAN</th><th>Bank</th><th>2FA</th><th>Status</th><th></th></tr></thead><tbody>
+        ${cards.map(c => `<tr>
+          <td><code>${esc(c.masked_pan)}</code><div style="font-size:0.75rem;color:var(--ink-muted);">${esc(c.cardholder_name)}</div></td>
+          <td>${esc(c.bank_code)}:${esc(c.account_id)}</td>
+          <td><code>${esc(c.twofa_mode)}</code></td>
+          <td><span class="badge ${c.status === 'ACTIVE' ? 'badge-rb' : (c.status === 'FROZEN' ? 'badge-amber' : 'badge-red')}">${esc(c.status)}</span></td>
+          <td class="row" style="gap:6px;">
+            ${c.status === 'ACTIVE' ? `<button class="btn-ghost btn-sm" type="button" onclick="cardAction('${esc(c.card_id)}',{status:'FROZEN'})">Freeze</button>` : ''}
+            ${c.status === 'FROZEN' ? `<button class="btn btn-sm" type="button" onclick="cardAction('${esc(c.card_id)}',{status:'ACTIVE'})">Unfreeze</button>` : ''}
+            ${c.status !== 'REVOKED' ? `<button class="btn-ghost btn-sm" type="button" onclick="rotateCardCvv('${esc(c.card_id)}')">CVV</button>` : ''}
+            ${c.status !== 'REVOKED' ? `<button class="btn-danger" type="button" onclick="cardAction('${esc(c.card_id)}',{status:'REVOKED'})">Revoke</button>` : ''}
+          </td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+    async function cardAction(id, payload) { await fetch('/v1/cards/' + encodeURIComponent(id), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) }); loadCards(); }
+    async function rotateCardCvv(id) {
+      const res = await fetch('/v1/cards/' + encodeURIComponent(id), { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ rotate_cvv: true }) });
+      const d = await res.json();
+      if (d.new_cvv) showToast(`New one-time CVV for <code>${esc(d.card.masked_pan)}</code>: <code>${esc(d.new_cvv)}</code>`);
+      loadCards();
+    }
+
+    // ---------------- Universal Handles & RICS ----------------
+    function toggleHandleRail() {
+      const rail = document.getElementById('h-rail').value;
+      document.getElementById('h-rb-fields').classList.toggle('hidden', rail === 'qash');
+      document.getElementById('h-qash-fields').classList.toggle('hidden', rail !== 'qash');
+    }
+    async function saveHandle(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const rail = document.getElementById('h-rail').value;
+        const res = await fetch('/v1/handles', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            handle: document.getElementById('h-name').value.trim(),
+            party_type: document.getElementById('h-ptype').value,
+            display_name: document.getElementById('h-display').value.trim(),
+            minecraft_username: document.getElementById('h-mc').value.trim(),
+            minecraft_uuid: document.getElementById('h-uuid').value.trim(),
+            discord_id: document.getElementById('h-discord').value.trim(),
+            avatar_url: document.getElementById('h-avatar').value.trim(),
+            rail,
+            bank_code: document.getElementById('h-bank').value.trim(),
+            account_id: document.getElementById('h-acct').value.trim(),
+            qash_routing_no: document.getElementById('h-qno').value.trim(),
+            opted_in: true,
+            tos_accepted: document.getElementById('h-tos').checked
+          })
+        });
+        const d = await res.json();
+        const box = document.getElementById('h-result');
+        box.classList.remove('hidden');
+        if (!res.ok) { box.textContent = d.error; return; }
+        const h = d.handle;
+        box.innerHTML = `Enrolled <code>@${esc(h.display_handle)}</code> &rarr; <code>${esc(h.rail === 'qash' ? h.qash_routing_no : h.bank_code + ':' + h.account_id)}</code>`;
+      });
+    }
+
+    async function testRicsLookup(e) {
+      e.preventDefault();
+      await withLoading(e.target, async () => {
+        const q = document.getElementById('rics-q').value.trim();
+        const blind = document.getElementById('rics-blind').checked;
+        const res = await fetch('/v1/compat/handles/' + encodeURIComponent(q) + (blind ? '?blind=true' : ''));
+        const d = await res.json();
+        const box = document.getElementById('rics-res');
+        box.classList.remove('hidden');
+        box.innerHTML = `<div>HTTP <code>${res.status}</code></div><pre>${esc(JSON.stringify(d, null, 2))}</pre>`;
+      });
+    }
+
+    async function loadManifest() {
+      const res = await fetch('/.well-known/interbank-processor.json');
+      document.getElementById('manifest-pre').textContent = JSON.stringify(await res.json(), null, 2);
+    }
+
+    // Deep-link hash support (#paycodes, #cards, #automation, #handles, #banks)
+    function applyHashRoute() {
+      const h = (location.hash || '').replace('#', '').toLowerCase();
+      if (h === 'cards') { selectMode('personal'); selectSub('personal', 'p-cards'); }
+      else if (h === 'handles') { selectMode('personal'); selectSub('personal', 'p-handle'); }
+      else if (h === 'automation') { selectMode('business'); selectSub('business', 'b-auto'); }
+      else if (h === 'checkout') { selectMode('business'); selectSub('business', 'b-checkout'); }
+      else if (h === 'banks') { selectMode('banks'); selectSub('banks', 'k-banks'); }
+      else if (h === 'paycodes') { selectMode('personal'); selectSub('personal', 'p-pay'); }
+    }
+
+    addPayrollRow('EmmDubz', 'Engineering', '@EmmDubz', '250.00');
+    loadBanks();
+    applyHashRoute();
+    window.addEventListener('hashchange', applyHashRoute);
+  </script>
+</body>
+</html>
